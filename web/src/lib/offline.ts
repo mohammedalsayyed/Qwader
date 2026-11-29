@@ -226,7 +226,9 @@ export function syncQueue(userId: number): Promise<number> {
           sent++;
         } catch (e) {
           if (!(e instanceof ApiError) || e.isNetwork || e.status === 401 || e.status >= 500) break;
-          await saveQueue(state.queue.map((x) => (x.key === q.key ? { ...x, error: e.message } : x)));
+          // Keep the server's own reasons (which line, which field), not only its general title.
+          const reasons = Object.values(e.fieldErrors ?? {}).flat().filter(Boolean);
+          await saveQueue(state.queue.map((x) => (x.key === q.key ? { ...x, error: reasons.length ? reasons.join(' · ') : e.message } : x)));
         }
       }
     } finally {
