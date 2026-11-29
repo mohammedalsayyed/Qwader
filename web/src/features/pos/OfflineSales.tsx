@@ -11,7 +11,7 @@ import { useConfirm } from '@/components/ui/Confirm';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import { formatDateTime, formatMoney } from '@/lib/format';
-import { applyOfflineChanges, discardQueued, refreshOfflineData, retryQueued, snapshotAge, syncQueue, useOfflineState } from '@/lib/offline';
+import { applyOfflineChanges, discardQueued, refreshOfflineData, retryQueued, snapshotAge, syncQueue, useOfflineState, type QueuedSale } from '@/lib/offline';
 
 // Full copy now and then; changes (stock, prices, balances) every few seconds at the till, so the copy is current when
 // the connection drops there; elsewhere in the app once a minute is enough (and keeps the server's load low).
@@ -100,6 +100,32 @@ export function QueuedSalesChip() {
   );
 }
 
+/** What a queued sale holds (its lines and payments), so a refused one can be checked or made again by hand. */
+function QueuedDetails({ sale }: { sale: QueuedSale }) {
+  const { snapshot } = useOfflineState();
+  const name = (id: number) => snapshot?.products.find((p) => p.id === id)?.displayName ?? `منتج رقم ${id}`;
+  const account = (id: number) => snapshot?.lookups.accounts.find((a) => a.id === id)?.name ?? `حساب رقم ${id}`;
+  const i = sale.input;
+  return (
+    <details className="mt-2 rounded-lg border border-line p-2.5 text-sm">
+      <summary className="cursor-pointer font-semibold">تفاصيل الفاتورة</summary>
+      <ul className="mt-2 space-y-1">
+        {i.lines.map((l, n) => (
+          <li key={n} className="flex justify-between gap-3">
+            <span>{name(l.productId)}{l.productUnitId ? ' (وحدة إضافية)' : ''}</span>
+            <span className="tabular shrink-0" dir="ltr">{l.quantity} × {formatMoney(l.unitPrice)}{l.lineDiscount ? ` − ${formatMoney(l.lineDiscount)}` : ''}</span>
+          </li>
+        ))}
+        {i.invoiceDiscount > 0 && <li className="flex justify-between"><span>خصم الفاتورة</span><span className="tabular">{formatMoney(i.invoiceDiscount)}</span></li>}
+        {i.payments.map((p, n) => (
+          <li key={`p${n}`} className="flex justify-between text-muted"><span>دفعة إلى {account(p.accountId)}</span><span className="tabular">{formatMoney(p.amount)}</span></li>
+        ))}
+        {i.payments.length === 0 && <li className="text-muted">بدون دفعة (آجل)</li>}
+      </ul>
+    </details>
+  );
+}
+
 /** Sales made without internet that are still on this device: waiting, or refused by the server with its reason. */
 export function OfflineQueuePage() {
   const { user } = useAuth();
@@ -144,6 +170,10 @@ export function OfflineQueuePage() {
                 {q.error ? (
                   <>
                     <p className="mt-2 rounded-lg bg-red-50 p-2.5 text-sm text-danger">رفضها الخادم: {q.error}</p>
+                    {q.error === 'يرجى تصحيح الحقول المشار إليها' && (
+                      <p className="mt-1 text-xs text-muted">اضغط «إعادة المحاولة» ليظهر السبب بالتفصيل.</p>
+                    )}
+                    <QueuedDetails sale={q} />
                     <div className="mt-2 flex gap-2">
                       <Button size="sm" variant="secondary" onClick={() => void retryQueued(q.key)}><RotateCcw className="size-4" /> إعادة المحاولة</Button>
                       <Button size="sm" variant="ghost" className="text-danger"
