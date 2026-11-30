@@ -79,6 +79,7 @@ public sealed class ExcelService : IExcelService
                         default:
                             range.Style.Font.FontColor = XLColor.FromHtml("#6B7280");
                             range.Style.Font.Italic = spec.Report;
+                            range.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
                             break;
                     }
                     striped = 0;

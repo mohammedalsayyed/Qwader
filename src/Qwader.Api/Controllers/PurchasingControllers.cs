@@ -15,6 +15,28 @@ public sealed class SuppliersController(ISupplierService suppliers) : Controller
     [HttpGet]
     public Task<PagedResult<SupplierListItemDto>> List([FromQuery] SupplierListRequest request, CancellationToken ct) => suppliers.ListAsync(request, ct);
 
+    /// <summary>«تقرير الموردين»: the suppliers chosen (<paramref name="ids"/>: 1,2,3; none = all that have anything), one line each.</summary>
+    [HttpGet("report")]
+    public Task<SuppliersReportDto> SuppliersReport([FromQuery] string? ids, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
+        [FromServices] ISupplierReportService reports, CancellationToken ct) => reports.TotalsAsync(Ids(ids), from, to, ct);
+
+    /// <summary>The same as Excel: the totals, then each supplier's details on one sheet (<paramref name="single"/>) or a sheet each.</summary>
+    [HttpGet("report/export")]
+    public async Task<IActionResult> ExportSuppliersReport([FromQuery] string? ids, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
+        [FromServices] ISupplierStatementExcel workbook, CancellationToken ct, [FromQuery] bool single = false)
+    {
+        var (file, name) = await workbook.BuildManyAsync(Ids(ids), from, to, single, ct);
+        return File(file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", name);
+    }
+
+    private static List<int> Ids(string? ids)
+    {
+        var list = new List<int>();
+        foreach (var part in (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            list.Add(int.TryParse(part, out var id) ? id : throw new ValidationFailedException("ids", "اختيار الموردين غير صحيح"));
+        return list.Distinct().ToList();
+    }
+
     [HttpGet("{id:int}")]
     public Task<SupplierDto> Get(int id, CancellationToken ct) => suppliers.GetAsync(id, ct);
 

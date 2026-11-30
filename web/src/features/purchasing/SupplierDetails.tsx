@@ -49,20 +49,21 @@ export function SupplierDetails({ supplierId }: { supplierId: number }) {
       </div>
       {query.isPending ? <Spinner /> : query.isError ? (
         <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
-      ) : <Report r={query.data} fetching={query.isFetching} />}
+      ) : <SupplierReportView r={query.data} fetching={query.isFetching} />}
     </div>
   );
 }
 
-function Report({ r, fetching }: { r: SupplierReport; fetching: boolean }) {
+/** The supplier's report itself; also opened for each supplier in «تقرير الموردين». */
+export function SupplierReportView({ r, fetching }: { r: SupplierReport; fetching: boolean }) {
   const posted = r.invoices.filter((i) => !i.voided);
   const paidTotal = r.payments.filter((p) => !p.voided).reduce((s, p) => s + p.amount, 0);
   const lines: [string, number, boolean?][] = [
     ...(r.from ? [['الرصيد قبل الفترة', r.openingBalance] as [string, number]] : []),
     ...(r.oldBalance ? [['رصيد سابق (قبل النظام)', r.oldBalance] as [string, number]] : []),
     ['المشتريات', r.bought],
-    ['المردودات للمورد', -r.returned],
-    ['المدفوع للمورد', -r.paid],
+    ['المردودات للمورد', 0 - r.returned],
+    ['المدفوع للمورد', 0 - r.paid],
     ...(r.refunded ? [['استرداد من المورد', r.refunded] as [string, number]] : []),
   ];
   return (
