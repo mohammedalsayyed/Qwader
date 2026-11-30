@@ -10,7 +10,7 @@ import { Card, EmptyState, PageHeader } from '@/components/ui/Feedback';
 import { useConfirm } from '@/components/ui/Confirm';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
-import { formatDateTime, formatMoney } from '@/lib/format';
+import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
 import { applyOfflineChanges, discardQueued, refreshOfflineData, retryQueued, snapshotAge, syncQueue, useOfflineState, type QueuedSale } from '@/lib/offline';
 
 // Full copy now and then; changes (stock, prices, balances) every few seconds at the till, so the copy is current when
@@ -113,7 +113,7 @@ function QueuedDetails({ sale }: { sale: QueuedSale }) {
         {i.lines.map((l, n) => (
           <li key={n} className="flex justify-between gap-3">
             <span>{name(l.productId)}{l.productUnitId ? ' (وحدة إضافية)' : ''}</span>
-            <span className="tabular shrink-0" dir="ltr">{l.quantity} × {formatMoney(l.unitPrice)}{l.lineDiscount ? ` − ${formatMoney(l.lineDiscount)}` : ''}</span>
+            <span className="tabular shrink-0" dir="ltr">{formatQuantity(l.quantity)} × {formatMoney(l.unitPrice)}{l.lineDiscount ? ` − ${formatMoney(l.lineDiscount)}` : ''}</span>
           </li>
         ))}
         {i.invoiceDiscount > 0 && <li className="flex justify-between"><span>خصم الفاتورة</span><span className="tabular">{formatMoney(i.invoiceDiscount)}</span></li>}
@@ -175,7 +175,7 @@ export function OfflineQueuePage() {
                     )}
                     <QueuedDetails sale={q} />
                     <div className="mt-2 flex gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => void retryQueued(q.key)}><RotateCcw className="size-4" /> إعادة المحاولة</Button>
+                      <Button size="sm" variant="secondary" onClick={() => void retryQueued(q.key).then(() => (offline ? undefined : sendNow()))}><RotateCcw className="size-4" /> إعادة المحاولة</Button>
                       <Button size="sm" variant="ghost" className="text-danger"
                         onClick={async () => {
                           if (await confirm({ title: 'حذف الفاتورة', message: `لن تُسجَّل الفاتورة ${q.number} في النظام. البضاعة والمبلغ لن يظهرا في الحسابات.`, confirmLabel: 'حذف', danger: true }))

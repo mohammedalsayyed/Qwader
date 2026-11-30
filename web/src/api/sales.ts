@@ -1,5 +1,6 @@
 import type { ProductUnit } from './catalog';
 import { api, type PagedResult } from './client';
+import { round2, round3 } from '@/lib/numbers';
 import type { ReturnSettlement, Statement } from './stock';
 
 export type PriceTier = 'Retail' | 'Wholesale';
@@ -223,12 +224,23 @@ export interface DebtDetails {
   rows: PagedResult<DebtInvoice>;
 }
 
+/**
+ * The sale as the server counts it: quantities to three decimals, money to two. A cart, an invoice put aside or a sale saved
+ * without internet by an older copy of the app may hold 0.7349999999999999 for 0.735, which the server refuses.
+ */
+export const cleanSale = (i: CreateSaleInput): CreateSaleInput => ({
+  ...i,
+  invoiceDiscount: round2(i.invoiceDiscount),
+  lines: i.lines.map((l) => ({ ...l, quantity: round3(l.quantity), unitPrice: round2(l.unitPrice), lineDiscount: round2(l.lineDiscount) })),
+  payments: i.payments.map((p) => ({ ...p, amount: round2(p.amount) })),
+});
+
 export const salesApi = {
   receivedDetails: (q: { from?: string; to?: string; kind?: ReceivedKind; page: number; pageSize: number }) => api<ReceivedDetails>('/sales/received-details', { query: q }),
   debtDetails: (q: { from?: string; to?: string; customerId?: number; page: number; pageSize: number }) => api<DebtDetails>('/sales/debt-details', { query: q }),
-  create: (input: CreateSaleInput) => api<Sale>('/sales', { method: 'POST', body: input }),
+  create: (input: CreateSaleInput) => api<Sale>('/sales', { method: 'POST', body: cleanSale(input) }),
   /** Edits a sale: the old invoice is voided and this one made, together (one or neither). */
-  replace: (id: number, input: CreateSaleInput) => api<Sale>(`/sales/${id}/replace`, { method: 'POST', body: input }),
+  replace: (id: number, input: CreateSaleInput) => api<Sale>(`/sales/${id}/replace`, { method: 'POST', body: cleanSale(input) }),
   /** Pays what is owed on the invoice from the customer's credit (old balance «له», an advance): no money moves. */
   applyCredit: (id: number) => api<Sale>(`/sales/${id}/apply-credit`, { method: 'POST' }),
   /** Notes, a walk-in's name and phone, or linking a walk-in invoice to a customer: no money or stock moves. */

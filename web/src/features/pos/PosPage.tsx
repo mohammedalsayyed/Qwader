@@ -18,7 +18,7 @@ import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
 import { formatCost, formatMoney, formatQuantity } from '@/lib/format';
 import { useDebouncedValue } from '@/lib/hooks';
-import { parseNumber, round2 } from '@/lib/numbers';
+import { parseNumber, round2, round3 } from '@/lib/numbers';
 import { useLookups } from '@/lib/queries';
 import { applyOfflineChanges, findByCode, searchProducts, snapshotAge, useOfflineState } from '@/lib/offline';
 import { formatDateTime } from '@/lib/format';
@@ -433,7 +433,8 @@ function QuantityInput({ line, onChange, onLimit }: { line: CartLine; onChange: 
   const whole = useLookups().data?.units.find((u) => u.name === line.unitName)?.wholeNumbersOnly ?? false;
   const commit = () => {
     if (text === null) return;
-    const n = parseNumber(text);
+    const typed = parseNumber(text);
+    const n = typed === undefined ? undefined : round3(typed);
     setText(null);
     if (n === undefined || Number.isNaN(n) || n <= 0 || n === line.quantity) return;
     if (whole && !Number.isInteger(n)) {
@@ -537,7 +538,8 @@ function LineSheet({ line, tier, tierPrice: listPrice, onSave, onRemove, onClose
   const [discount, setDiscount] = useState(line.lineDiscount ? String(line.lineDiscount) : '');
   const [error, setError] = useState<string>();
 
-  const q = parseNumber(qty);
+  const typedQty = parseNumber(qty);
+  const q = typedQty === undefined ? undefined : round3(typedQty);
   const p = parseNumber(price);
   const d = parseNumber(discount) ?? 0;
   const netUnit = q && p !== undefined && !Number.isNaN(p) ? (q * p - d) / q : NaN;
@@ -554,7 +556,7 @@ function LineSheet({ line, tier, tierPrice: listPrice, onSave, onRemove, onClose
     if (p === undefined || Number.isNaN(p) || p < 0) return setError('أدخل سعرًا صحيحًا');
     if (Number.isNaN(d) || d < 0 || d > q * p) return setError('الخصم غير صحيح');
     if (belowMinimum && !mayOverride) return setError(`لا يمكن البيع بأقل من أقل سعر بيع (${formatMoney(minimum)})`);
-    onSave({ quantity: q, unitPrice: p, customPrice: p !== listPrice, lineDiscount: round2(d) });
+    onSave({ quantity: q, unitPrice: round2(p), customPrice: round2(p) !== listPrice, lineDiscount: round2(d) });
     onClose();
   };
 
