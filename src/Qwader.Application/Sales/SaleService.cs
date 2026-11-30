@@ -1103,17 +1103,8 @@ public sealed class SaleService(
             Cost = g.Sum(r => r.Lines.Where(l => l.Condition == ReturnCondition.Sellable).Sum(l => l.Quantity * l.UnitCost)),
         }).FirstOrDefaultAsync(ct);
 
-        // Money kept from selling: payments at the sale and debt collected, less money given back on returns (on the day it was given).
-        // A voided invoice or receipt and its reversing entry cancel out, as in the cash-flow report: neither is money received.
-        var reversals = db.AccountTransactions.Where(r => r.Category == AccountTransactionCategory.Reversal);
-        var received = db.AccountTransactions.AsNoTracking().Where(t => t.Date >= startUtc && t.Date < endUtc
-            && ((t.Direction == MoneyDirection.In
-                    && (t.Category == AccountTransactionCategory.SaleReceipt || t.Category == AccountTransactionCategory.DebtCollection
-                        || t.Category == AccountTransactionCategory.CustomerDeposit)
-                    && !reversals.Any(r => r.SourceType == t.SourceType && r.SourceId == t.SourceId && r.FinancialAccountId == t.FinancialAccountId))
-                || (t.Direction == MoneyDirection.Out && t.Category == AccountTransactionCategory.SaleRefund
-                    && !reversals.Any(r => r.SourceType == t.SourceType && r.SourceId == t.SourceId && r.FinancialAccountId == t.FinancialAccountId))));
-        if (ownOnly) received = received.Where(t => t.UserId == me);
+        // Shared with the card's details, so they always add up to it.
+        var received = SalesMoneyDetails.Received(db, startUtc, endUtc, ownOnly, me);
         var sums = await received.GroupBy(t => t.FinancialAccountId)
             .Select(g => new { AccountId = g.Key, Amount = g.Sum(t => t.Direction == MoneyDirection.In ? t.Amount : -t.Amount) }).ToListAsync(ct);
         sums = sums.Where(s => s.Amount != 0).ToList();

@@ -171,7 +171,61 @@ export interface SalesSummary {
   receivedByAccount: { accountId: number; accountName: string; amount: number }[];
 }
 
+export type ReceivedKind = 'Sale' | 'Debt' | 'Deposit' | 'Refund';
+
+export interface ReceivedRow {
+  id: number;
+  date: string;
+  kind: ReceivedKind;
+  number: string | null;
+  linkType: 'sale' | 'receipt' | 'payment' | null;
+  linkId: number | null;
+  customerId: number | null;
+  customerName: string | null;
+  account: string;
+  /** Negative: given back to the customer. */
+  amount: number;
+  note: string | null;
+}
+
+/** What the home screen's «المبالغ المستلمة» is made of (adds up to it). */
+export interface ReceivedDetails {
+  ownSalesOnly: boolean;
+  total: number;
+  groups: { kind: ReceivedKind; name: string; count: number; amount: number }[];
+  byAccount: { accountId: number; accountName: string; amount: number }[];
+  rows: PagedResult<ReceivedRow>;
+}
+
+export interface DebtInvoice {
+  id: number;
+  number: string;
+  date: string;
+  customerId: number;
+  customerName: string;
+  salesperson: string | null;
+  total: number;
+  paidAtSale: number;
+  collected: number;
+  /** Goods returned against the debt: not taken off `remaining`. */
+  returned: number;
+  pendingTransfers: number;
+  remaining: number;
+}
+
+/** The invoices the home screen's «ديون جديدة» comes from (adds up to it). */
+export interface DebtDetails {
+  ownSalesOnly: boolean;
+  total: number;
+  count: number;
+  returned: number;
+  customers: { customerId: number; name: string; phone: string | null; invoices: number; remaining: number; currentBalance: number }[];
+  rows: PagedResult<DebtInvoice>;
+}
+
 export const salesApi = {
+  receivedDetails: (q: { from?: string; to?: string; kind?: ReceivedKind; page: number; pageSize: number }) => api<ReceivedDetails>('/sales/received-details', { query: q }),
+  debtDetails: (q: { from?: string; to?: string; customerId?: number; page: number; pageSize: number }) => api<DebtDetails>('/sales/debt-details', { query: q }),
   create: (input: CreateSaleInput) => api<Sale>('/sales', { method: 'POST', body: input }),
   /** Edits a sale: the old invoice is voided and this one made, together (one or neither). */
   replace: (id: number, input: CreateSaleInput) => api<Sale>(`/sales/${id}/replace`, { method: 'POST', body: input }),

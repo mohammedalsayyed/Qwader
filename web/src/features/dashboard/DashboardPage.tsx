@@ -23,6 +23,7 @@ import { LatestNotifications } from '@/features/notifications/NotificationFeed';
 import { P, type Permission } from '@/auth/permissions';
 import { formatDate, formatMoney, localToday } from '@/lib/format';
 import { Profit } from '@/features/profit/ProfitLock';
+import { DebtSheet, ReceivedSheet } from './MoneySheets';
 
 interface QuickAction {
   to: string;
@@ -133,6 +134,7 @@ function TodayStats() {
   const withProfit = can(P.ProfitView) && can(P.ReportsSales, P.ReportsProfit, P.ReportsFinancial);
   // «اليوم» unless the user picks another period; not remembered, so the home screen always opens on today.
   const [range, setRange] = useState<DateRangeValue>({ preset: 'today', ...resolveRange('today') });
+  const [details, setDetails] = useState<'received' | 'debt' | null>(null);
   const { from, to } = rangeBounds(range);
   const ready = range.preset !== 'custom' || (!!from && !!to);
   const summary = useQuery({ queryKey: ['sales-summary', from, to], queryFn: () => salesApi.summary(from, to), refetchInterval: 60_000, enabled: ready,
@@ -145,6 +147,9 @@ function TodayStats() {
   const value = (v: number | null | undefined) => (s ? formatMoney(v ?? 0) : '…');
   const money = (v: number | null | undefined) => (r ? formatMoney(v ?? 0) : '…');
   const tone = (v: number | null | undefined) => (v != null && v < 0 ? 'danger' : 'success');
+  // The details need the sales screen's permission (a reports-only user sees the cards).
+  const openable = ready && can(P.SalesCreate, P.SalesViewAll);
+  const title = PERIOD_TITLES[range.preset] ?? '';
 
   return (
     <section aria-labelledby="today">
@@ -171,10 +176,13 @@ function TodayStats() {
             hint={s && s.returns > 0 ? `بعد مرتجعات ${formatMoney(s.returns)}` : undefined} />
         )}
         <Stat label="عدد الفواتير" value={s ? s.invoiceCount : '…'} onClick={() => navigate('/sales')} />
-        <Stat label="المبالغ المستلمة" value={value(s?.received)}
+        <Stat label="المبالغ المستلمة" value={value(s?.received)} onClick={openable ? () => setDetails('received') : undefined}
           hint={s?.receivedByAccount.slice(0, 2).map((a) => `${a.accountName} ${formatMoney(a.amount)}`).join(' · ') || undefined} />
-        <Stat label={range.preset === 'today' ? 'ديون جديدة اليوم' : 'ديون جديدة'} value={value(s?.newDebt)} tone={s && s.newDebt > 0 ? 'warning' : 'default'} />
+        <Stat label={range.preset === 'today' ? 'ديون جديدة اليوم' : 'ديون جديدة'} value={value(s?.newDebt)} tone={s && s.newDebt > 0 ? 'warning' : 'default'}
+          onClick={openable ? () => setDetails('debt') : undefined} />
       </div>
+      {details === 'received' && <ReceivedSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
+      {details === 'debt' && <DebtSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
       {can(P.DashboardCashFlow) && <CashFlow from={from} to={to} ready={ready} />}
     </section>
   );
