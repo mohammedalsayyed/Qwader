@@ -38,33 +38,84 @@ public sealed record SupplierReportDto(int SupplierId, string Name, string Code,
     public IEnumerable<SupplierReportInvoice> Posted => Invoices.Where(i => !i.Voided);
 }
 
+/// <summary>One supplier's totals over the period (as in their own report); <paramref name="OldBalance"/> is the balance from before the system.</summary>
+public sealed record SupplierTotalsDto(int SupplierId, string Name, string Code, string? Phone, int Invoices, decimal OpeningBalance, decimal OldBalance,
+    decimal Bought, decimal Returned, decimal Paid, decimal Refunded, decimal Closing);
+
+/// <summary>«تقرير الموردين»: the suppliers chosen (or all of them that have anything), one line each. Figures add up across and down.</summary>
+public sealed record SuppliersReportDto(DateOnly? From, DateOnly To, IReadOnlyList<SupplierTotalsDto> Suppliers)
+{
+    /// <summary>Still owed to suppliers.</summary>
+    public decimal Owed => Suppliers.Where(s => s.Closing > 0).Sum(s => s.Closing);
+    /// <summary>With suppliers for us (paid ahead).</summary>
+    public decimal Ahead => -Suppliers.Where(s => s.Closing < 0).Sum(s => s.Closing);
+}
+
 public interface ISupplierReportService
 {
+    /// <param name="supplierIds">Empty: every supplier with a balance or anything in the period.</param>
+    Task<SuppliersReportDto> TotalsAsync(IReadOnlyCollection<int> supplierIds, DateOnly? from, DateOnly? to, CancellationToken ct = default);
     Task<SupplierReportDto> ReportAsync(int supplierId, DateOnly? from, DateOnly? to, CancellationToken ct = default);
 }
 
 public sealed class SupplierReportService(IAppDbContext db, ISupplierService suppliers, IClock clock) : ISupplierReportService
 {
+    private sealed record Entry(int SupplierId, DateTime Date, SupplierEntryType Type, string SourceType, int? SourceId, decimal Debit, decimal Credit);
+
+    /// <summary>
+    /// Net (credit − debit) by kind. A reversal (a voided document) counts against the kind it reverses, so a voided invoice and its
+    /// reversal cancel out and the kinds add up to the balance. A debit reversal undoes a credit (a purchase, a refund, an old
+    /// balance); a credit reversal undoes a debit (a payment, a return).
+    /// </summary>
+    private static Func<SupplierEntryType, decimal> NetByKind(IReadOnlyCollection<Entry> all, DateTime startUtc, DateTime endUtc)
+    {
+        var originals = all.Where(o => o.Type != SupplierEntryType.Reversal)
+            .GroupBy(o => (o.SupplierId, o.SourceType, o.SourceId, IsCredit: o.Credit > 0)).ToDictionary(g => g.Key, g => g.First().Type);
+        var net = all.Where(e => e.Date >= startUtc && e.Date < endUtc)
+            .GroupBy(e => e.Type != SupplierEntryType.Reversal ? e.Type
+                : originals.TryGetValue((e.SupplierId, e.SourceType, e.SourceId, e.Debit > 0), out var kind) ? kind
+                : e.Debit > 0 ? SupplierEntryType.Purchase : SupplierEntryType.Payment)
+            .ToDictionary(g => g.Key, g => g.Sum(e => e.Credit - e.Debit));
+        return kind => net.GetValueOrDefault(kind);
+    }
+
+    public async Task<SuppliersReportDto> TotalsAsync(IReadOnlyCollection<int> supplierIds, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+    {
+        var end = to ?? clock.LocalToday;
+        if (from > end) throw new ValidationFailedException("to", "تاريخ النهاية قبل تاريخ البداية");
+        var (startUtc, endUtc) = clock.LocalDaysToUtcRange(from ?? new DateOnly(2000, 1, 1), end);
+        var chosen = supplierIds.Count > 0;
+        var list = await db.Suppliers.AsNoTracking().Where(s => !chosen || supplierIds.Contains(s.Id)).OrderBy(s => s.Name)
+            .Select(s => new { s.Id, s.Name, s.Code, s.Phone }).ToListAsync(ct);
+        var entries = (await db.SupplierLedgerEntries.AsNoTracking().Where(e => e.Date < endUtc && (!chosen || supplierIds.Contains(e.SupplierId)))
+                .Select(e => new Entry(e.SupplierId, e.Date, e.Type, e.SourceType, e.SourceId, e.Debit, e.Credit)).ToListAsync(ct))
+            .ToLookup(e => e.SupplierId);
+        var invoices = await db.PurchaseInvoices.AsNoTracking()
+            .Where(p => p.Status == PurchaseStatus.Posted && p.Date >= startUtc && p.Date < endUtc && (!chosen || supplierIds.Contains(p.SupplierId)))
+            .GroupBy(p => p.SupplierId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
+
+        var rows = list.Select(s =>
+        {
+            var mine = entries[s.Id].ToList();
+            var net = NetByKind(mine, startUtc, endUtc);
+            return new SupplierTotalsDto(s.Id, s.Name, s.Code, s.Phone, invoices.GetValueOrDefault(s.Id),
+                from is null ? 0 : mine.Where(e => e.Date < startUtc).Sum(e => e.Credit - e.Debit),
+                net(SupplierEntryType.Opening), net(SupplierEntryType.Purchase), -net(SupplierEntryType.Return), -net(SupplierEntryType.Payment),
+                net(SupplierEntryType.Refund), mine.Sum(e => e.Credit - e.Debit));
+        // All suppliers: those with nothing in the period and no balance would only be empty lines.
+        }).Where(r => chosen || r.Closing != 0 || r.Invoices > 0 || entries[r.SupplierId].Any(e => e.Date >= startUtc)).ToList();
+        return new SuppliersReportDto(from, end, rows);
+    }
+
     public async Task<SupplierReportDto> ReportAsync(int supplierId, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
         var supplier = await db.Suppliers.AsNoTracking().FirstOrDefaultAsync(s => s.Id == supplierId, ct) ?? throw new NotFoundException("المورد غير موجود");
         var statement = await suppliers.StatementAsync(supplierId, from, to, ct);
         var (startUtc, endUtc) = clock.LocalDaysToUtcRange(from ?? new DateOnly(2000, 1, 1), statement.To);
 
-        // Totals by kind. A reversal (a voided document) counts against the kind it reverses, so a voided invoice and its
-        // reversal cancel out and the totals add up to the balance.
         var all = await db.SupplierLedgerEntries.AsNoTracking().Where(e => e.SupplierId == supplierId)
-            .Select(e => new { e.Date, e.Type, e.SourceType, e.SourceId, e.Debit, e.Credit }).ToListAsync(ct);
-        SupplierEntryType KindOf(SupplierEntryType type, string sourceType, int? sourceId, bool debit)
-        {
-            if (type != SupplierEntryType.Reversal) return type;
-            // A debit reversal undoes a credit (a purchase, a refund, an old balance); a credit reversal undoes a debit.
-            return all.Where(o => o.Type != SupplierEntryType.Reversal && o.SourceType == sourceType && o.SourceId == sourceId && (debit ? o.Credit > 0 : o.Debit > 0))
-                .Select(o => o.Type).FirstOrDefault(debit ? SupplierEntryType.Purchase : SupplierEntryType.Payment);
-        }
-        var inPeriod = all.Where(e => e.Date >= startUtc && e.Date < endUtc)
-            .Select(e => new { Kind = KindOf(e.Type, e.SourceType, e.SourceId, e.Debit > 0), Net = e.Credit - e.Debit }).ToList();
-        decimal Net(SupplierEntryType kind) => inPeriod.Where(e => e.Kind == kind).Sum(e => e.Net);
+            .Select(e => new Entry(e.SupplierId, e.Date, e.Type, e.SourceType, e.SourceId, e.Debit, e.Credit)).ToListAsync(ct);
+        var net = NetByKind(all, startUtc, endUtc);
 
         var invoices = await db.PurchaseInvoices.AsNoTracking()
             .Where(p => p.SupplierId == supplierId && p.Status != PurchaseStatus.Draft && p.Date >= startUtc && p.Date < endUtc)
@@ -105,7 +156,7 @@ public sealed class SupplierReportService(IAppDbContext db, ISupplierService sup
             .OrderBy(p => p.Date).ToList();
 
         return new SupplierReportDto(supplier.Id, supplier.Name, supplier.Code, supplier.Phone, from, statement.To,
-            statement.OpeningBalance, Net(SupplierEntryType.Opening), Net(SupplierEntryType.Purchase), -Net(SupplierEntryType.Return),
-            -Net(SupplierEntryType.Payment), Net(SupplierEntryType.Refund), statement.ClosingBalance, rows, payments, statement);
+            statement.OpeningBalance, net(SupplierEntryType.Opening), net(SupplierEntryType.Purchase), -net(SupplierEntryType.Return),
+            -net(SupplierEntryType.Payment), net(SupplierEntryType.Refund), statement.ClosingBalance, rows, payments, statement);
     }
 }

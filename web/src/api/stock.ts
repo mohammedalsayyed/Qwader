@@ -319,7 +319,28 @@ export interface SupplierReport {
   payments: { voucherId: number | null; purchaseInvoiceId: number | null; date: string; number: string; kind: string; account: string; amount: number; voided: boolean; notes: string | null }[];
 }
 
+/** One supplier's totals over a period («تقرير الموردين»). */
+export interface SupplierTotals {
+  supplierId: number;
+  name: string;
+  code: string;
+  phone: string | null;
+  invoices: number;
+  openingBalance: number;
+  oldBalance: number;
+  bought: number;
+  returned: number;
+  paid: number;
+  refunded: number;
+  closing: number;
+}
+
 export const suppliersApi = {
+  /** No ids = every supplier that has anything. */
+  totals: (ids: number[], from?: string, to?: string) =>
+    api<{ suppliers: SupplierTotals[]; owed: number; ahead: number }>('/suppliers/report', { query: { ids: ids.join(',') || undefined, from, to } }),
+  exportTotals: (ids: number[], from: string | undefined, to: string | undefined, single: boolean) =>
+    apiDownload('/suppliers/report/export', { ids: ids.join(',') || undefined, from, to, single }, 'suppliers.xlsx'),
   report: (id: number, from?: string, to?: string) => api<SupplierReport>(`/suppliers/${id}/report`, { query: { from, to } }),
   list: (params: { page?: number; pageSize?: number; search?: string; isActive?: boolean; withBalance?: boolean }, signal?: AbortSignal) =>
     api<PagedResult<SupplierListItem>>('/suppliers', { query: params, signal }),

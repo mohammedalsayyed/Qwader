@@ -23,6 +23,7 @@ const ProductFormPage = page(() => import('@/features/catalog/ProductFormPage'),
 const InventoryPage = page(() => import('@/features/inventory/InventoryPage'), 'InventoryPage');
 const StockCountPage = page(() => import('@/features/inventory/StockCountPage'), 'StockCountPage');
 const SuppliersPage = page(() => import('@/features/purchasing/SuppliersPage'), 'SuppliersPage');
+const SuppliersReportPage = page(() => import('@/features/purchasing/SuppliersReportPage'), 'SuppliersReportPage');
 const SupplierDetailPage = page(() => import('@/features/purchasing/SuppliersPage'), 'SupplierDetailPage');
 const PurchasesPage = page(() => import('@/features/purchasing/PurchasesPage'), 'PurchasesPage');
 const PurchaseFormPage = page(() => import('@/features/purchasing/PurchaseFormPage'), 'PurchaseFormPage');
@@ -177,6 +178,7 @@ export const router = createBrowserRouter([
           guarded('inventory', <InventoryPage />, [P.InventoryView]),
           guarded('inventory/counts/:id', <StockCountPage />, [P.InventoryCount]),
           guarded('suppliers', <SuppliersPage />, [P.SuppliersManage, P.PurchasesView]),
+          guarded('suppliers/report', <SuppliersReportPage />, [P.SuppliersManage, P.PurchasesView]),
           guarded('suppliers/:id', <SupplierDetailPage />, [P.SuppliersManage, P.PurchasesView]),
           guarded('purchases', <PurchasesPage />, [P.PurchasesView]),
           guarded('purchases/new', <PurchaseFormPage />, [P.PurchasesManage]),

@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { ArrowRight, History, Pencil, Phone, Plus, ReceiptText, ShoppingBag, Truck } from 'lucide-react';
+import { ArrowRight, FileSpreadsheet, History, Pencil, Phone, Plus, ReceiptText, ShoppingBag, Truck } from 'lucide-react';
 import { purchasesApi, suppliersApi, type Supplier } from '@/api/stock';
 import { paymentsApi } from '@/api/finance';
 import { AccountChips } from '@/components/finance/FinanceBits';
@@ -45,7 +45,12 @@ export function SuppliersPage() {
 
   return (
     <>
-      <PageHeader title="الموردون" actions={<div className="hidden lg:flex">{can(P.SuppliersManage) && <Button onClick={() => setCreating(true)}><Plus className="size-5" /> مورد جديد</Button>}</div>} />
+      <PageHeader title="الموردون" actions={
+        <div className="flex gap-2">
+          <Link to="/suppliers/report" className="contents"><Button variant="secondary"><FileSpreadsheet className="size-5" /> تقرير الموردين</Button></Link>
+          <div className="hidden lg:flex">{can(P.SuppliersManage) && <Button onClick={() => setCreating(true)}><Plus className="size-5" /> مورد جديد</Button>}</div>
+        </div>
+      } />
       <div className="mb-3 space-y-3">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="ابحث بالاسم أو الجوال أو الكود" />
         <FilterChips value={filter} onChange={(v) => { setFilter(v); setPage(1); }}
