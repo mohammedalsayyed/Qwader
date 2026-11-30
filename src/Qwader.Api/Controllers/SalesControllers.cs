@@ -21,6 +21,18 @@ public sealed class SalesController(ISaleService sales) : ControllerBase
     [HasPermission(Permissions.SalesCreate, Permissions.SalesViewAll, Permissions.ReportsSales)]
     public Task<SalesSummaryDto> Summary([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) => sales.SummaryAsync(from, to, ct);
 
+    /// <summary>What the home screen's «المبالغ المستلمة» is made of: sales, debts collected, advances, money given back.</summary>
+    [HttpGet("received-details")]
+    [HasPermission(Permissions.SalesCreate, Permissions.SalesViewAll, Permissions.ReportsSales)]
+    public Task<ReceivedDetailsDto> ReceivedDetails([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] ReceivedKind? kind,
+        [FromQuery] PagedRequest paging, [FromServices] ISalesMoneyDetails details, CancellationToken ct) => details.ReceivedAsync(from, to, kind, paging, ct);
+
+    /// <summary>The invoices the home screen's «ديون جديدة» comes from, and whose they are.</summary>
+    [HttpGet("debt-details")]
+    [HasPermission(Permissions.SalesCreate, Permissions.SalesViewAll, Permissions.ReportsSales)]
+    public Task<DebtDetailsDto> DebtDetails([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] int? customerId,
+        [FromQuery] PagedRequest paging, [FromServices] ISalesMoneyDetails details, CancellationToken ct) => details.DebtAsync(from, to, customerId, paging, ct);
+
     [HttpGet("{id:int}")]
     public Task<SaleDetailDto> Get(int id, CancellationToken ct) => sales.GetAsync(id, ct);
 
