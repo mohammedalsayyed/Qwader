@@ -31,7 +31,7 @@ export function PosPage() {
   const { cart, add, update, remove, changeUnit, setTier, reset, startEdit, held, hold, resume, dropHeld, renameHeld, setCustomer } = useCart();
   const [params, setParams] = useSearchParams();
   const [loadingEdit, setLoadingEdit] = useState(false);
-  useLookups(); // load accounts early so checkout opens instantly
+  const units = useLookups().data?.units; // loads accounts early too, so checkout opens instantly
   const { can, user } = useAuth();
   const canWholesale = can(P.SalesWholesale);
   // A cart saved by a manager on this device must not let a seller keep wholesale prices.
@@ -75,7 +75,8 @@ export function PosPage() {
   const shownTerm = onDevice ? typed : term;
 
   const addProduct = (p: Parameters<typeof add>[0], unit: ProductUnit | null = null) => {
-    const error = add(p, 1, unit);
+    // Sold by the kilo with less than one left: «+» takes what is left (a unit counted whole never does).
+    const error = add(p, unit, !units?.find((u) => u.name === p.unitName)?.wholeNumbersOnly);
     if (error) toast.error(error);
     else {
       // Sold anyway; the warning is so the purchase price gets entered (its profit reads as the whole price until then).
@@ -243,7 +244,7 @@ export function PosPage() {
                 {results.data.items.map((p) => {
                   // In base units: a dozen on the invoice holds 12 pieces.
                   const inCart = cart.lines.filter((l) => l.productId === p.id).reduce((s, l) => s + l.quantity * l.factor, 0);
-                  const out = p.quantity - inCart <= 0;
+                  const out = round3(p.quantity - inCart) <= 0;
                   return (
                     <li key={p.id}>
                       <button type="button" disabled={out} onClick={() => addProduct(p)}
@@ -358,7 +359,7 @@ export function PosPage() {
                     </IconButton>
                     <QuantityInput line={l} onChange={(quantity) => update(l.key, { quantity })} onLimit={(msg) => toast.error(msg)} />
                     <IconButton label="زيادة الكمية" className="border border-line" disabled={l.quantity >= l.available}
-                      onClick={() => update(l.key, { quantity: l.quantity + 1 })}>
+                      onClick={() => update(l.key, { quantity: Math.min(l.quantity + 1, l.available) })}>
                       <Plus className="size-5" />
                     </IconButton>
                   </div>

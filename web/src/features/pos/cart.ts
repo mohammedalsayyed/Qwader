@@ -52,6 +52,17 @@ export const unitChoices = (l: Pick<CartLine, 'base' | 'units'>): UnitChoice[] =
   ...l.units.map((u) => ({ productUnitId: u.id, unitName: u.unitName, factor: u.factor, retailPrice: u.retailPrice, wholesalePrice: u.wholesalePrice, minSalePrice: u.minSalePrice })),
 ];
 
+/**
+ * The quantity «+» gives a line in the base unit that holds `have`, with `left` in stock for it: one more, or — for what is sold
+ * in fractions (by the kilo) with less than one left — all of what is left (0.71). Null when nothing more fits.
+ */
+export function oneMore(have: number, left: number, fractions: boolean): number | null {
+  const wanted = round3(have + 1);
+  if (wanted <= round3(left)) return wanted;
+  const rest = round3(left - have);
+  return fractions && rest > 0 && rest < 1 ? round3(left) : null;
+}
+
 /** How much of each line can still be sold: the product's stock less what its other lines take, in the line's unit. */
 export function withAvailability(changed: CartLine[]): CartLine[] {
   // Every change to the lines passes here: − and + on a fraction leave no stray digits (the server refuses them).
@@ -259,16 +270,17 @@ export function useCart() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  /** Adds one (of the base unit, or of `unit`). Returns an Arabic message when stock does not allow it. */
-  const add = useCallback((p: ProductLike, quantity = 1, unit: ProductUnit | null = null): string | null => {
+  /** Adds one (of the base unit, or of `unit`; `fractions`: see oneMore). Returns an Arabic message when stock does not allow it. */
+  const add = useCallback((p: ProductLike, unit: ProductUnit | null = null, fractions = true): string | null => {
     let error: string | null = null;
     setCart((c) => {
       const key = lineKey(p.id, unit?.id ?? null);
       const factor = unit?.factor ?? 1;
       const existing = c.lines.find((l) => l.key === key);
-      const wanted = round3((existing?.quantity ?? 0) + quantity);
       const others = c.lines.filter((l) => l.productId === p.id && l.key !== key).reduce((s, l) => s + l.quantity * l.factor, 0);
-      if (round3(wanted * factor + others) > p.quantity) {
+      const have = existing?.quantity ?? 0;
+      const wanted = unit ? round3(have + 1) : oneMore(have, p.quantity - others, fractions);
+      if (wanted === null || round3(wanted * factor + others) > p.quantity) {
         const left = Math.max(0, round3(p.quantity - others));
         error = left <= 0 ? `«${p.displayName}» غير متوفر في المخزون`
           : unit ? `المتوفر من «${p.displayName}» ${left} ${p.unitName} فقط — لا يكفي ${wanted} ${unit.unitName}`
@@ -276,7 +288,7 @@ export function useCart() {
         return c;
       }
       if (existing) return { ...c, lines: withAvailability(c.lines.map((l) => (l === existing ? { ...l, quantity: wanted, stock: p.quantity } : l))) };
-      return { ...c, lines: withAvailability([makeLine(p, unit, quantity, c.tier), ...c.lines]) };
+      return { ...c, lines: withAvailability([makeLine(p, unit, wanted, c.tier), ...c.lines]) };
     });
     return error;
   }, []);
