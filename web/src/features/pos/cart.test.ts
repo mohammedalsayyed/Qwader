@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanSale } from '@/api/sales';
-import { cartTotals, withAvailability, type Cart, type CartLine } from './cart';
+import { cartTotals, oneMore, withAvailability, type Cart, type CartLine } from './cart';
 
 const line = (quantity: number, unitPrice: number, key: string): CartLine => ({
   key, productId: Number(key), productUnitId: null, factor: 1, stock: 10,
@@ -40,5 +40,21 @@ describe('quantities', () => {
     const total = input.lines.reduce((s, l) => s + Math.round(l.quantity * l.unitPrice * 100), 0) / 100 - input.invoiceDiscount;
     expect(total).toBeCloseTo(200, 6);
     expect(input.soldOfflineAt).toBe('2026-11-28T14:54:00Z');
+  });
+});
+
+describe('«+» on what is sold by the kilo', () => {
+  it('takes what is left when it is less than one', () => {
+    expect(oneMore(0, 0.71, true)).toBe(0.71);
+    expect(oneMore(1, 1.71, true)).toBe(1.71);
+    expect(oneMore(0.3, 0.71, true)).toBe(0.71);
+  });
+
+  it('takes one while there is one, and no more than there is', () => {
+    expect(oneMore(0, 2.5, true)).toBe(1);
+    expect(oneMore(0, 1, true)).toBe(1);
+    expect(oneMore(0.71, 0.71, true)).toBeNull();
+    expect(oneMore(0, 0, true)).toBeNull();
+    expect(oneMore(0, 0.71, false)).toBeNull(); // a unit counted whole
   });
 });
