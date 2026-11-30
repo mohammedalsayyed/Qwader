@@ -216,27 +216,30 @@ let syncing: Promise<number> | null = null;
  * a sale the server refuses keeps its reason and waits for a decision. Resolves with how many were sent.
  */
 export function syncQueue(userId: number): Promise<number> {
-  syncing ??= (async () => {
-    let sent = 0;
-    try {
-      for (const q of state.queue.filter((x) => x.userId === userId && !x.error)) {
-        try {
-          await salesApi.create(q.input);
-          await saveQueue(state.queue.filter((x) => x.key !== q.key));
-          sent++;
-        } catch (e) {
-          if (!(e instanceof ApiError) || e.isNetwork || e.status === 401 || e.status >= 500) break;
-          // Keep the server's own reasons (which line, which field), not only its general title.
-          const reasons = Object.values(e.fieldErrors ?? {}).flat().filter(Boolean);
-          await saveQueue(state.queue.map((x) => (x.key === q.key ? { ...x, error: reasons.length ? reasons.join(' · ') : e.message } : x)));
-        }
-      }
-    } finally {
-      syncing = null;
-    }
-    return sent;
-  })();
+  // Let go of only after it is held: with nothing to send the work ends at once, and letting go inside it (before it was
+  // held) left a finished run here for good — later sales then waited until the app was reopened.
+  if (!syncing) {
+    const run = sendQueued(userId).finally(() => { if (syncing === run) syncing = null; });
+    syncing = run;
+  }
   return syncing;
+}
+
+async function sendQueued(userId: number): Promise<number> {
+  let sent = 0;
+  for (const q of state.queue.filter((x) => x.userId === userId && !x.error)) {
+    try {
+      await salesApi.create(q.input);
+      await saveQueue(state.queue.filter((x) => x.key !== q.key));
+      sent++;
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.isNetwork || e.status === 401 || e.status >= 500) break;
+      // Keep the server's own reasons (which line, which field), not only its general title.
+      const reasons = Object.values(e.fieldErrors ?? {}).flat().filter(Boolean);
+      await saveQueue(state.queue.map((x) => (x.key === q.key ? { ...x, error: reasons.length ? reasons.join(' · ') : e.message } : x)));
+    }
+  }
+  return sent;
 }
 
 export async function retryQueued(key: string) {

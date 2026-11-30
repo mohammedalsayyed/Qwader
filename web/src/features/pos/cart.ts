@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ProductDetail, ProductListItem, ProductUnit } from '@/api/catalog';
 import type { PriceTier } from '@/api/sales';
-import { round2 } from '@/lib/numbers';
+import { round2, round3 } from '@/lib/numbers';
 
 export interface CartLine {
   /** productId:unit — the same product may be on the invoice by the piece and by the dozen. */
@@ -53,12 +53,14 @@ export const unitChoices = (l: Pick<CartLine, 'base' | 'units'>): UnitChoice[] =
 ];
 
 /** How much of each line can still be sold: the product's stock less what its other lines take, in the line's unit. */
-function withAvailability(lines: CartLine[]): CartLine[] {
+export function withAvailability(changed: CartLine[]): CartLine[] {
+  // Every change to the lines passes here: − and + on a fraction leave no stray digits (the server refuses them).
+  const lines = changed.map((l) => (round3(l.quantity) === l.quantity ? l : { ...l, quantity: round3(l.quantity) }));
   return lines.map((l) => {
     const others = lines.filter((o) => o.productId === l.productId && o.key !== l.key).reduce((s, o) => s + o.quantity * o.factor, 0);
     // A bigger unit counts whole packs (28 pieces = 2 dozens, not 2.333); the base unit keeps fractions (kg, metres).
     const fits = (l.stock - others) / l.factor;
-    const available = Math.max(0, l.factor === 1 ? Math.floor(fits * 1000) / 1000 : Math.floor(fits + 1e-9));
+    const available = Math.max(0, l.factor === 1 ? Math.floor(fits * 1000 + 1e-6) / 1000 : Math.floor(fits + 1e-9));
     return available === l.available ? l : { ...l, available };
   });
 }
@@ -264,10 +266,10 @@ export function useCart() {
       const key = lineKey(p.id, unit?.id ?? null);
       const factor = unit?.factor ?? 1;
       const existing = c.lines.find((l) => l.key === key);
-      const wanted = (existing?.quantity ?? 0) + quantity;
+      const wanted = round3((existing?.quantity ?? 0) + quantity);
       const others = c.lines.filter((l) => l.productId === p.id && l.key !== key).reduce((s, l) => s + l.quantity * l.factor, 0);
-      if (wanted * factor + others > p.quantity) {
-        const left = Math.max(0, p.quantity - others);
+      if (round3(wanted * factor + others) > p.quantity) {
+        const left = Math.max(0, round3(p.quantity - others));
         error = left <= 0 ? `«${p.displayName}» غير متوفر في المخزون`
           : unit ? `المتوفر من «${p.displayName}» ${left} ${p.unitName} فقط — لا يكفي ${wanted} ${unit.unitName}`
           : `المتوفر من «${p.displayName}» هو ${left} فقط`;
@@ -294,9 +296,9 @@ export function useCart() {
       if (!line || !choice || line.productUnitId === productUnitId) return c;
       const newKey = lineKey(line.productId, productUnitId);
       const target = c.lines.find((l) => l.key === newKey);
-      const quantity = target ? target.quantity + 1 : 1;
+      const quantity = target ? round3(target.quantity + 1) : 1;
       const others = c.lines.filter((l) => l.productId === line.productId && l.key !== key && l.key !== newKey).reduce((s, l) => s + l.quantity * l.factor, 0);
-      if (quantity * choice.factor + others > line.stock) {
+      if (round3(quantity * choice.factor + others) > line.stock) {
         error = `المتوفر من «${line.name}» لا يكفي ${choice.unitName}`;
         return c;
       }

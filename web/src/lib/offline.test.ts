@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import type { OfflineProduct } from '@/api/sales';
-import { findByCode, searchCustomers, searchProducts, snapshotAge, type OfflineSnapshot } from './offline';
+import { describe, expect, it, vi } from 'vitest';
+import { salesApi, type CreateSaleInput, type OfflineProduct, type Sale } from '@/api/sales';
+import { findByCode, queueSale, searchCustomers, searchProducts, snapshotAge, syncQueue, type OfflineSnapshot } from './offline';
 
 const product = (id: number, displayName: string, search: string, sku: string, barcode: string | null = null): OfflineProduct => ({
   id, sku, barcode, displayName, search, unitName: 'قطعة', imageFileId: null, quantity: 5, retailPrice: 10, wholesalePrice: 8, minSalePrice: 7, averageCost: null,
@@ -47,5 +47,22 @@ describe('offline till search', () => {
     expect(snapshotAge(snapshot, at(23)).usable).toBe(true);
     expect(snapshotAge(snapshot, at(25)).usable).toBe(false);
     expect(snapshotAge(null).usable).toBe(false);
+  });
+});
+
+describe('sending queued sales', () => {
+  it('a sale made after a round with nothing to send is still sent', async () => {
+    const create = vi.spyOn(salesApi, 'create').mockResolvedValue({} as Sale);
+    expect(await syncQueue(1)).toBe(0); // the app opened with nothing waiting
+    await queueSale({ key: 'k1', userId: 1, input: {} as CreateSaleInput, total: 5, customerName: 'x' });
+    expect(await syncQueue(1)).toBe(1);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('two calls at once send a sale once', async () => {
+    const create = vi.spyOn(salesApi, 'create').mockClear().mockResolvedValue({} as Sale);
+    await queueSale({ key: 'k2', userId: 1, input: {} as CreateSaleInput, total: 5, customerName: 'x' });
+    expect(await Promise.all([syncQueue(1), syncQueue(1)])).toEqual([1, 1]);
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });

@@ -43,6 +43,9 @@ export const zPositive = (required = 'هذا الحقل مطلوب') =>
 
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+/** Quantities have three decimals: 2.735 − 2 is 0.735, not the 0.7349999999999999 the computer makes of it. */
+export const round3 = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000;
+
 /** Mirrors CostMath.SuggestPrice on the server: cost × (1 + margin%), rounded up to the next half shekel. */
 export function suggestPrice(cost: number, marginPercent: number): number {
   if (!(cost > 0)) return 0;
