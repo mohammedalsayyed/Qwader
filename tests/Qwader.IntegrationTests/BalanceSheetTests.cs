@@ -161,7 +161,7 @@ public sealed class BalanceSheetTests(ApiFactory factory, ITestOutputHelper outp
         (await admin.PostAsJsonAsync("/api/payment-vouchers", Owner(5, today.AddDays(1)))).StatusCode.Should().Be(HttpStatusCode.BadRequest, "not in the future");
         (await admin.PostAsJsonAsync("/api/payment-vouchers", Owner(5, new DateOnly(1990, 1, 1)))).StatusCode.Should().Be(HttpStatusCode.BadRequest, "not before the system");
         (await admin.PostAsJsonAsync("/api/payment-vouchers", new CreatePaymentRequest(Guid.NewGuid(), PaymentPurpose.Other, null, "مورد كهرباء", 5, cash, null, null, null, Date: yesterday)))
-            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "only the owner's expenses take a date");
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest, "only the owner's expenses and supplier payments take a date");
 
         // Capital added yesterday counts from yesterday; other receipts take no date.
         async Task<decimal> Capital(DateOnly day) =>
