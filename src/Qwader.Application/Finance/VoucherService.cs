@@ -408,10 +408,10 @@ public sealed class VoucherService(
             if (owners.Count > 0 && !owners.Contains(beneficiary))
                 throw new ValidationFailedException("beneficiaryName", $"اختر صاحب العمل: {string.Join("، ", owners)}");
         }
-        // Only an owner's expense or a supplier advance may be dated back (paid yesterday, recorded today); every other payment is dated now.
-        var dated = request.Purpose == PaymentPurpose.OwnerWithdrawal || request.Advance;
+        // An owner's expense or any supplier payment may be dated back (paid yesterday, recorded today); every other payment is dated now.
+        var dated = request.Purpose is PaymentPurpose.OwnerWithdrawal or PaymentPurpose.SupplierPayment;
         if (request.Date is { } day && day != clock.LocalToday && !dated)
-            throw new ValidationFailedException("date", "التاريخ متاح لمصاريف صاحب العمل والدفعات المقدمة للموردين فقط");
+            throw new ValidationFailedException("date", "التاريخ متاح لمصاريف صاحب العمل والدفعات للموردين فقط");
         var date = dated ? await DocumentDates.ToUtcAsync(request.Date, clock, db, ct) : clock.UtcNow;
 
         var voucher = await PostPaymentAsync(new PaymentVoucher

@@ -114,12 +114,12 @@ export function NewVoucherPage({ kind }: { kind: Kind }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [amount, setAmount] = useState('');
-  // The day the money came in (every receipt) or the owner took it («مسحوبات شخصية»); today by default.
+  // The day the money came in (every receipt), was paid to a supplier, or the owner took it («مسحوبات شخصية»); today by default.
   const [date, setDate] = useState(localToday());
-  // A supplier payment ahead of the goods (they have not arrived): may be more than is owed, and takes the day it was paid.
+  // A supplier payment ahead of the goods (they have not arrived): may be more than is owed.
   const [advance, setAdvance] = useState(params.get('advance') === '1');
   const supplierAdvance = kind === 'payment' && purpose === 'party' && advance;
-  const datable = kind === 'receipt' || purpose === 'owner' || supplierAdvance;
+  const datable = kind === 'receipt' || purpose === 'owner' || purpose === 'party';
   const [accountId, setAccountId] = useState<number | null>(null);
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
