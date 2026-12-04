@@ -171,7 +171,9 @@ public sealed class PurchaseService(
                 await inventory.IssueAsync(new StockEntry(line.ProductId, invoice.WarehouseId, line.Quantity * line.UnitFactor, StockMovementType.PurchaseVoid,
                     "PurchaseInvoice", invoice.Id, invoice.Number, "إلغاء فاتورة شراء"), line.NetUnitCost / line.UnitFactor, ct, allowNegative: replacing);
 
-            var now = clock.UtcNow;
+            // Editing undoes the old invoice on its own day (the new one takes that day too), so the edit moves no money on
+            // today or any other day; a plain void is today's event.
+            var now = replacing ? invoice.Date : clock.UtcNow;
             if (invoice.Total > 0) await suppliers.PostAsync(invoice.SupplierId, SupplierEntryType.Reversal, invoice.Total, 0, source, now, ct);
             if (invoice.PaidAmount > 0)
             {

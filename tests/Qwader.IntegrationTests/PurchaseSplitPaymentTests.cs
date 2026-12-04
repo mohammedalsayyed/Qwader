@@ -4,6 +4,9 @@ using FluentAssertions;
 using Qwader.Application.Finance;
 using Qwader.Application.Purchasing;
 using Qwader.Domain.Finance;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Qwader.Infrastructure.Persistence;
 
 namespace Qwader.IntegrationTests;
 
@@ -80,5 +83,46 @@ public sealed class PurchaseSplitPaymentTests(ApiFactory factory)
         (await (await admin.PostAsJsonAsync($"/api/purchases/{invoice.Id}/void", new VoidRequest("اختبار"))).ReadAsync<PurchaseDetailDto>()).Status
             .Should().Be(Domain.Purchasing.PurchaseStatus.Voided);
         (await (await admin.GetAsync($"/api/financial-accounts/{cash}")).ReadAsync<AccountDto>()).CurrentBalance.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task Editing_an_old_invoice_moves_no_money_on_today()
+    {
+        var admin = await factory.LoginAsync();
+        // The store «started» on the system a month ago, so the invoice can be three days old.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var monthAgo = DateTime.UtcNow.AddDays(-30);
+            await db.Users.Where(u => u.CreatedAt > monthAgo).OrderBy(u => u.Id).Take(1).ExecuteUpdateAsync(u => u.SetProperty(x => x.CreatedAt, monthAgo));
+        }
+        var cash = (await (await admin.PostAsJsonAsync("/api/financial-accounts",
+            new SaveAccountRequest(TestData.Unique("صندوق تعديل قديم"), FinancialAccountType.Cash, null, null, null))).ReadAsync<AccountDto>()).Id;
+        await admin.FundAsync(cash, 1000);
+        var supplier = await admin.CreateSupplierAsync();
+        var product = await admin.CreateProductAsync();
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var day = today.AddDays(-3);
+        async Task<decimal> Net(DateOnly d) =>
+            (await (await admin.GetAsync($"/api/financial-accounts/day?from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}")).ReadAsync<AccountsDayDto>())
+                .Accounts.Single(a => a.AccountId == cash) is var a ? a.In - a.Out : 0;
+        SavePurchaseRequest Request(decimal cost) =>
+            new(Guid.NewGuid(), supplier.Id, null, day, null, 0, 0, null, null, [new(product.Id, 1, cost)], true, [new(cash, 200)]);
+
+        // Bought three days ago for 200, paid 200; the real price was 350 (200 paid then, 150 still owed).
+        var invoice = await (await admin.PostAsJsonAsync("/api/purchases", Request(200))).ReadAsync<PurchaseDetailDto>();
+        var todayBefore = await Net(today);
+        (await Net(day)).Should().Be(-200);
+
+        var edited = await (await admin.PostAsJsonAsync($"/api/purchases/{invoice.Id}/replace", Request(350))).ReadAsync<PurchaseDetailDto>();
+        edited.Remaining.Should().Be(150);
+        (await Net(today)).Should().Be(todayBefore, "the edit gives back and pays again on the invoice's own day");
+        (await Net(day)).Should().Be(-200, "the day it was paid still shows the 200");
+        (await (await admin.GetAsync($"/api/financial-accounts/{cash}")).ReadAsync<AccountDto>()).CurrentBalance.Should().Be(800);
+        (await (await admin.GetAsync($"/api/suppliers/{supplier.Id}")).ReadAsync<SupplierDto>()).Balance.Should().Be(150);
+
+        // A plain void is today's event: the money comes back today.
+        (await admin.PostAsJsonAsync($"/api/purchases/{edited.Id}/void", new VoidRequest("اختبار"))).EnsureSuccessStatusCode();
+        (await Net(today)).Should().Be(todayBefore + 200);
     }
 }
