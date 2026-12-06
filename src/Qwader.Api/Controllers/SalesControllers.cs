@@ -33,6 +33,15 @@ public sealed class SalesController(ISaleService sales) : ControllerBase
     public Task<ReturnsDetailsDto> ReturnsDetails([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] PagedRequest paging,
         [FromServices] ISalesMoneyDetails details, CancellationToken ct) => details.ReturnsAsync(from, to, paging, ct);
 
+    /// <summary>
+    /// «من المبيعات إلى المستلم»: why the home screen's sales and money received differ, from the same summary. Behind the same
+    /// permission as «حركة الفلوس» (the administrator's only, unless ticked for a role).
+    /// </summary>
+    [HttpGet("reconcile")]
+    [HasPermission(Permissions.DashboardCashFlow)]
+    public async Task<SalesReconcileDto> Reconcile([FromQuery] DateOnly? from, [FromQuery] DateOnly? to,
+        [FromServices] ISalesMoneyDetails details, CancellationToken ct) => await details.ReconcileAsync(await sales.SummaryAsync(from, to, ct), ct);
+
     /// <summary>The invoices the home screen's «ديون جديدة» comes from, and whose they are.</summary>
     [HttpGet("debt-details")]
     [HasPermission(Permissions.SalesCreate, Permissions.SalesViewAll, Permissions.ReportsSales)]
