@@ -23,7 +23,7 @@ import { LatestNotifications } from '@/features/notifications/NotificationFeed';
 import { P, type Permission } from '@/auth/permissions';
 import { formatDate, formatMoney, localToday } from '@/lib/format';
 import { Profit } from '@/features/profit/ProfitLock';
-import { DebtSheet, ReceivedSheet } from './MoneySheets';
+import { DebtSheet, ReceivedSheet, ReturnsSheet } from './MoneySheets';
 
 interface QuickAction {
   to: string;
@@ -134,7 +134,7 @@ function TodayStats() {
   const withProfit = can(P.ProfitView) && can(P.ReportsSales, P.ReportsProfit, P.ReportsFinancial);
   // «اليوم» unless the user picks another period; not remembered, so the home screen always opens on today.
   const [range, setRange] = useState<DateRangeValue>({ preset: 'today', ...resolveRange('today') });
-  const [details, setDetails] = useState<'received' | 'debt' | null>(null);
+  const [details, setDetails] = useState<'received' | 'debt' | 'returns' | null>(null);
   const { from, to } = rangeBounds(range);
   const ready = range.preset !== 'custom' || (!!from && !!to);
   const summary = useQuery({ queryKey: ['sales-summary', from, to], queryFn: () => salesApi.summary(from, to), refetchInterval: 60_000, enabled: ready,
@@ -162,7 +162,8 @@ function TodayStats() {
       {withProfit && (
         <div className="mb-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
           <Stat label="المبيعات (الإيرادات)" value={money(r?.netSales)} onClick={() => navigate('/sales')}
-            hint={r ? `${r.invoiceCount} فاتورة${r.returns > 0 ? ` · بعد مرتجعات ${formatMoney(r.returns)}` : ''}` : undefined} />
+            hint={r ? `${r.invoiceCount} فاتورة${r.returns > 0 && !openable ? ` · بعد مرتجعات ${formatMoney(r.returns)}` : ''}` : undefined}
+            footer={r && r.returns > 0 && openable ? <ReturnsLink amount={r.returns} onClick={() => setDetails('returns')} /> : undefined} />
           <Stat label="إجمالي الربح" value={<Profit>{money(r?.grossProfit)}</Profit>} tone={tone(r?.grossProfit)} hint="المبيعات − سعر الشراء" />
           <Stat label="المصروفات" value={money(r?.totalExpenses ?? r?.expenses)} tone={r && (r.totalExpenses ?? 0) > 0 ? 'warning' : 'default'}
             hint="رواتب، أعطال، مصاريف تشغيلية" onClick={() => navigate('/expenses')} />
@@ -173,7 +174,8 @@ function TodayStats() {
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {!withProfit && (
           <Stat label="المبيعات (الإيرادات)" value={value(s?.netSales)} onClick={() => navigate('/sales')}
-            hint={s && s.returns > 0 ? `بعد مرتجعات ${formatMoney(s.returns)}` : undefined} />
+            hint={s && s.returns > 0 && !openable ? `بعد مرتجعات ${formatMoney(s.returns)}` : undefined}
+            footer={s && s.returns > 0 && openable ? <ReturnsLink amount={s.returns} onClick={() => setDetails('returns')} /> : undefined} />
         )}
         <Stat label="عدد الفواتير" value={s ? s.invoiceCount : '…'} onClick={() => navigate('/sales')} />
         <Stat label="المبالغ المستلمة" value={value(s?.received)} onClick={openable ? () => setDetails('received') : undefined}
@@ -183,8 +185,18 @@ function TodayStats() {
       </div>
       {details === 'received' && <ReceivedSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
       {details === 'debt' && <DebtSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
+      {details === 'returns' && <ReturnsSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
       {can(P.DashboardCashFlow) && <CashFlow from={from} to={to} ready={ready} />}
     </section>
+  );
+}
+
+/** «بعد مرتجعات …» under the sales figure: opens the period's returns. */
+function ReturnsLink({ amount, onClick }: { amount: number; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="font-semibold text-danger underline underline-offset-2">
+      بعد مرتجعات {formatMoney(amount)} — عرض المرتجعات
+    </button>
   );
 }
 

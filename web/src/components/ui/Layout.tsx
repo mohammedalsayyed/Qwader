@@ -56,19 +56,22 @@ export function Stat({
   tone = 'default',
   hint,
   onClick,
+  footer,
 }: {
   label: string;
   value: ReactNode;
   tone?: 'default' | 'success' | 'warning' | 'danger';
   hint?: string;
   onClick?: () => void;
+  /** Under the card's figures, with its own buttons (outside the card's own button). */
+  footer?: ReactNode;
 }) {
   const Tag = onClick ? 'button' : 'div';
-  return (
+  const card = (
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={cn('rounded-card border border-line bg-surface p-4 text-start', onClick && 'transition hover:border-brand-200 active:bg-brand-50')}
+      className={cn('rounded-card bg-surface p-4 text-start', footer ? 'w-full pb-1' : 'border border-line', onClick && 'transition hover:border-brand-200 active:bg-brand-50')}
     >
       <p className="text-xs font-medium text-muted">{label}</p>
       <p
@@ -83,6 +86,13 @@ export function Stat({
       </p>
       {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
     </Tag>
+  );
+  if (!footer) return card;
+  return (
+    <div className={cn('rounded-card border border-line bg-surface', onClick && 'transition hover:border-brand-200')}>
+      {card}
+      <div className="px-4 pb-3 text-xs">{footer}</div>
+    </div>
   );
 }
 

@@ -27,6 +27,12 @@ public sealed class SalesController(ISaleService sales) : ControllerBase
     public Task<ReceivedDetailsDto> ReceivedDetails([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] ReceivedKind? kind,
         [FromQuery] PagedRequest paging, [FromServices] ISalesMoneyDetails details, CancellationToken ct) => details.ReceivedAsync(from, to, kind, paging, ct);
 
+    /// <summary>The returns behind the home screen's «بعد مرتجعات»: made in the period, whatever the invoice's date.</summary>
+    [HttpGet("returns-details")]
+    [HasPermission(Permissions.SalesCreate, Permissions.SalesViewAll, Permissions.ReportsSales)]
+    public Task<ReturnsDetailsDto> ReturnsDetails([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] PagedRequest paging,
+        [FromServices] ISalesMoneyDetails details, CancellationToken ct) => details.ReturnsAsync(from, to, paging, ct);
+
     /// <summary>The invoices the home screen's «ديون جديدة» comes from, and whose they are.</summary>
     [HttpGet("debt-details")]
     [HasPermission(Permissions.SalesCreate, Permissions.SalesViewAll, Permissions.ReportsSales)]

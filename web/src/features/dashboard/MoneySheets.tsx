@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { salesApi, type DebtInvoice, type ReceivedKind, type ReceivedRow } from '@/api/sales';
+import { salesApi, type DebtInvoice, type ReceivedKind, type ReceivedRow, type ReturnRow } from '@/api/sales';
 import { useAuth } from '@/auth/AuthProvider';
 import { P } from '@/auth/permissions';
 import { EmptyState, ErrorState, FilterChips, Pagination, Spinner } from '@/components/ui/Feedback';
@@ -173,6 +173,70 @@ function DebtItem({ invoice: i }: { invoice: DebtInvoice }) {
         <span className="block text-xs text-muted">{parts}</span>
       </span>
       <span className="tabular shrink-0 font-bold text-danger" dir="ltr">{formatMoney(i.remaining)}</span>
+    </li>
+  );
+}
+
+/**
+ * «بعد مرتجعات», opened: the returns made in the period (taken off the sales of the period they happen in, whatever the
+ * invoice's date), the invoice each came from, and how it was settled.
+ */
+export function ReturnsSheet({ from, to, title, onClose }: SheetProps) {
+  const [page, setPage] = useState(1);
+  const query = useQuery({
+    queryKey: ['returns-details', from, to, page],
+    queryFn: () => salesApi.returnsDetails({ from, to, page, pageSize: 30 }),
+    placeholderData: keepPreviousData,
+  });
+  const d = query.data;
+  return (
+    <Sheet open onClose={onClose} size="lg" title={`المرتجعات — ${title}`}>
+      {query.isPending ? <Spinner /> : query.isError ? <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} /> : d && (
+        <div className={cn('space-y-4', query.isFetching && 'opacity-60')}>
+          <ul className="divide-y divide-line overflow-hidden rounded-card border border-line text-sm">
+            <li className="flex justify-between gap-3 px-4 py-2.5"><span>أُعيدت للزبائن مصاري من الحسابات</span><span className="tabular font-semibold" dir="ltr">{formatMoney(d.refunded)}</span></li>
+            <li className="flex justify-between gap-3 px-4 py-2.5">
+              <span>على حساب الزبون<span className="block text-xs text-muted">نزلت من دينه، أو صارت رصيدًا له — بدون حركة مصاري</span></span>
+              <span className="tabular font-semibold" dir="ltr">{formatMoney(d.onAccount)}</span>
+            </li>
+            <li className="flex justify-between gap-3 bg-red-50 px-4 py-3 font-bold text-danger">
+              <span>المجموع — {d.count} مرتجع{d.ownSalesOnly && ' من فواتيرك'}</span><span className="tabular" dir="ltr">{formatMoney(d.total)}</span>
+            </li>
+          </ul>
+          <p className="text-xs leading-5 text-muted">
+            المرتجع يُطرح من مبيعات اليوم الذي حصل فيه، حتى لو كانت فاتورته من يوم سابق — لذلك قد لا تظهر الفاتورة في قائمة فواتير هذه الفترة.
+          </p>
+          {d.rows.items.length === 0 ? <EmptyState title="لا توجد مرتجعات في هذه الفترة" /> : (
+            <ul className="divide-y divide-line rounded-card border border-line">
+              {d.rows.items.map((r) => <ReturnItem key={r.id} row={r} />)}
+            </ul>
+          )}
+          <Pagination page={d.rows.page} totalPages={d.rows.totalPages} totalCount={d.rows.totalCount} pageSize={d.rows.pageSize} onChange={setPage} />
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+function ReturnItem({ row: r }: { row: ReturnRow }) {
+  const { can } = useAuth();
+  const how = r.settlement === 'Refund' ? `أُعيدت مصاري من ${r.refundAccount ?? 'حساب'}` : 'على حساب الزبون (من دينه أو رصيد له)';
+  return (
+    <li className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
+      <span className="min-w-0">
+        <span className="ltr inline-block font-semibold">{r.number}</span>
+        <span className="ms-2 text-xs text-muted">{formatDateTime(r.date)}</span>
+        <span className="block">
+          {r.customerId && can(P.CustomersManage, P.SalesCreate) ? <Link to={`/customers/${r.customerId}`} className="text-brand-700 hover:underline">{r.customerName}</Link> : r.customerName}
+        </span>
+        <span className="block text-xs text-muted">
+          من الفاتورة{' '}
+          {can(P.SalesCreate, P.SalesViewAll) ? <Link to={`/sales/${r.saleInvoiceId}`} className={cn('ltr inline-block', LINK)}>{r.invoiceNumber}</Link> : <span className="ltr inline-block">{r.invoiceNumber}</span>}
+          {' '}بتاريخ {formatDate(r.invoiceDate)}
+        </span>
+        <span className="block text-xs text-muted">{how}{r.createdBy ? ` · ${r.createdBy}` : ''}{r.reason ? ` · ${r.reason}` : ''}</span>
+      </span>
+      <span className="tabular shrink-0 font-bold text-danger" dir="ltr">{formatMoney(r.total)}</span>
     </li>
   );
 }

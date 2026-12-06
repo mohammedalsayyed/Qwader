@@ -224,6 +224,35 @@ export interface DebtDetails {
   rows: PagedResult<DebtInvoice>;
 }
 
+/** One return of the period: the invoice it came from may be older. */
+export interface ReturnRow {
+  id: number;
+  number: string;
+  date: string;
+  saleInvoiceId: number;
+  invoiceNumber: string;
+  invoiceDate: string;
+  /** Null for a walk-in customer. */
+  customerId: number | null;
+  customerName: string;
+  total: number;
+  /** Refund: money given back from refundAccount; ReduceBalance: off the customer's account (their debt, or credit for them). */
+  settlement: 'ReduceBalance' | 'Refund';
+  refundAccount: string | null;
+  reason: string | null;
+  createdBy: string | null;
+}
+
+/** The returns behind the home screen's «بعد مرتجعات» (adds up to it). */
+export interface ReturnsDetails {
+  ownSalesOnly: boolean;
+  total: number;
+  count: number;
+  refunded: number;
+  onAccount: number;
+  rows: PagedResult<ReturnRow>;
+}
+
 /**
  * The sale as the server counts it: quantities to three decimals, money to two. A cart, an invoice put aside or a sale saved
  * without internet by an older copy of the app may hold 0.7349999999999999 for 0.735, which the server refuses.
@@ -238,6 +267,7 @@ export const cleanSale = (i: CreateSaleInput): CreateSaleInput => ({
 export const salesApi = {
   receivedDetails: (q: { from?: string; to?: string; kind?: ReceivedKind; page: number; pageSize: number }) => api<ReceivedDetails>('/sales/received-details', { query: q }),
   debtDetails: (q: { from?: string; to?: string; customerId?: number; page: number; pageSize: number }) => api<DebtDetails>('/sales/debt-details', { query: q }),
+  returnsDetails: (q: { from?: string; to?: string; page: number; pageSize: number }) => api<ReturnsDetails>('/sales/returns-details', { query: q }),
   create: (input: CreateSaleInput) => api<Sale>('/sales', { method: 'POST', body: cleanSale(input) }),
   /** Edits a sale: the old invoice is voided and this one made, together (one or neither). */
   replace: (id: number, input: CreateSaleInput) => api<Sale>(`/sales/${id}/replace`, { method: 'POST', body: cleanSale(input) }),

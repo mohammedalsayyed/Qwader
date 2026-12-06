@@ -41,8 +41,21 @@ public sealed record DebtInvoiceDto(int Id, string Number, DateTime Date, int Cu
 public sealed record DebtDetailsDto(DateOnly From, DateOnly To, bool OwnSalesOnly, decimal Total, int Count, decimal Returned,
     IReadOnlyList<DebtCustomerDto> Customers, PagedResult<DebtInvoiceDto> Rows);
 
+/// <param name="CustomerId">Null for a walk-in customer.</param>
+/// <param name="RefundAccount">The account the money was given back from (<see cref="ReturnSettlement.Refund"/>); null when it came off
+/// the customer's account (their debt, or credit «له» beyond it).</param>
+public sealed record ReturnRowDto(int Id, string Number, DateTime Date, int SaleInvoiceId, string InvoiceNumber, DateTime InvoiceDate,
+    int? CustomerId, string CustomerName, decimal Total, ReturnSettlement Settlement, string? RefundAccount, string? Reason, string? CreatedBy);
+
+/// <param name="Refunded">Of <paramref name="Total"/>: money given back from an account.</param>
+/// <param name="OnAccount">Of <paramref name="Total"/>: taken off the customer's account (no money moved).</param>
+public sealed record ReturnsDetailsDto(DateOnly From, DateOnly To, bool OwnSalesOnly, decimal Total, int Count, decimal Refunded, decimal OnAccount,
+    PagedResult<ReturnRowDto> Rows);
+
 public interface ISalesMoneyDetails
 {
+    /// <summary>The returns made in the period («بعد مرتجعات» on the home screen's sales card), whatever the invoice's date.</summary>
+    Task<ReturnsDetailsDto> ReturnsAsync(DateOnly? from, DateOnly? to, PagedRequest paging, CancellationToken ct = default);
     /// <summary>What «المبالغ المستلمة» on the home screen is made of.</summary>
     Task<ReceivedDetailsDto> ReceivedAsync(DateOnly? from, DateOnly? to, ReceivedKind? kind, PagedRequest paging, CancellationToken ct = default);
     /// <summary>The invoices «ديون جديدة» on the home screen comes from, and whose they are.</summary>
@@ -172,6 +185,30 @@ public sealed class SalesMoneyDetails(IAppDbContext db, ICurrentUser currentUser
 
         return new ReceivedDetailsDto(start, end, ownOnly, byAccount.Sum(a => a.Amount), groups, byAccount,
             new PagedResult<ReceivedRowDto>(rows, page.Page, page.PageSize, page.TotalCount));
+    }
+
+    public async Task<ReturnsDetailsDto> ReturnsAsync(DateOnly? from, DateOnly? to, PagedRequest paging, CancellationToken ct = default)
+    {
+        var start = from ?? clock.LocalToday;
+        var end = to ?? start;
+        var (startUtc, endUtc) = clock.LocalDaysToUtcRange(start, end);
+        var ownOnly = OwnOnly;
+        var me = currentUser.UserId;
+        // The same returns as the sales card: made in the period (a cancelled one is left out by the query filter), the seller's own for staff.
+        var returns = db.SaleReturns.AsNoTracking().Where(r => r.Date >= startUtc && r.Date < endUtc);
+        if (ownOnly) returns = returns.Where(r => r.SaleInvoice.SalespersonId == me);
+
+        var sums = await returns.GroupBy(r => r.Settlement).Select(g => new { Settlement = g.Key, Count = g.Count(), Total = g.Sum(r => r.Total) }).ToListAsync(ct);
+        var rows = await returns.OrderByDescending(r => r.Date).ThenByDescending(r => r.Id)
+            .Select(r => new ReturnRowDto(r.Id, r.Number, r.Date, r.SaleInvoiceId, r.SaleInvoice.Number, r.SaleInvoice.Date,
+                r.SaleInvoice.Customer.IsWalkIn ? null : r.SaleInvoice.CustomerId, r.SaleInvoice.CustomerName, r.Total, r.Settlement,
+                db.FinancialAccounts.Where(a => a.Id == r.RefundAccountId).Select(a => a.Name).FirstOrDefault(), r.Reason,
+                db.Users.Where(u => u.Id == r.CreatedById).Select(u => u.FullName).FirstOrDefault()))
+            .ToPagedAsync(paging, ct);
+
+        return new ReturnsDetailsDto(start, end, ownOnly, sums.Sum(s => s.Total), sums.Sum(s => s.Count),
+            sums.Where(s => s.Settlement == ReturnSettlement.Refund).Sum(s => s.Total),
+            sums.Where(s => s.Settlement != ReturnSettlement.Refund).Sum(s => s.Total), rows);
     }
 
     public async Task<DebtDetailsDto> DebtAsync(DateOnly? from, DateOnly? to, int? customerId, PagedRequest paging, CancellationToken ct = default)
