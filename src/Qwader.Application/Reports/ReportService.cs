@@ -556,6 +556,9 @@ public sealed class ReportService(IAppDbContext db, ICurrentUser currentUser, IC
         parts.AddRange((await db.OpeningCreditAllocations.AsNoTracking().Where(a => invoiceIds.Contains(a.SaleInvoiceId))
             .Select(a => new { a.SaleInvoiceId, a.Amount }).ToListAsync(ct))
             .Select(a => (a.SaleInvoiceId, "رصيد سابق للعميل", a.Amount)));
+        parts.AddRange((await db.ReturnCreditAllocations.AsNoTracking().Where(a => invoiceIds.Contains(a.SaleInvoiceId))
+            .Select(a => new { a.SaleInvoiceId, Source = db.SaleInvoices.Where(s => s.Id == a.SourceSaleInvoiceId).Select(s => s.Number).FirstOrDefault(), a.Amount }).ToListAsync(ct))
+            .Select(a => (a.SaleInvoiceId, $"رصيد العميل من مرتجع {a.Source}", a.Amount)));
         parts.AddRange((await db.IncomingTransfers.AsNoTracking()
             .Where(t => t.SaleInvoiceId != null && invoiceIds.Contains(t.SaleInvoiceId.Value) && t.Status == TransferStatus.Pending)
             .Select(t => new { Id = t.SaleInvoiceId!.Value, t.FinancialAccount.Name, t.Amount }).ToListAsync(ct))

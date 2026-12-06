@@ -17,8 +17,12 @@ public interface IVoucherService
     Task<VoucherDto> CreateReceiptAsync(CreateReceiptRequest request, CancellationToken ct = default);
     /// <summary>The customer's credit pays (part of) a new invoice of theirs.</summary>
     Task ApplyCreditAsync(int customerId, int saleInvoiceId, decimal open, decimal credit, CancellationToken ct = default);
-    /// <summary>What of a customer's credit can still pay invoices: their old credit not yet used, and their receipts not yet used.</summary>
+    /// <summary>What of a customer's credit can still pay invoices: their old credit, their receipts and what their returns left over, not yet used.</summary>
     Task<decimal> FreeCreditAsync(int customerId, CancellationToken ct = default);
+    /// <summary>A return «على الحساب» left more than its invoice owed: the rest pays the customer's other open invoices, oldest first.</summary>
+    Task SpendReturnCreditAsync(int customerId, int sourceSaleInvoiceId, CancellationToken ct = default);
+    /// <summary>A return was cancelled: what its invoice's returns no longer leave over stops paying other invoices (latest first).</summary>
+    Task ReleaseReturnCreditAsync(int sourceSaleInvoiceId, decimal leftOver, CancellationToken ct = default);
     Task<VoucherDto> VoidReceiptAsync(int id, VoidDocumentRequest request, CancellationToken ct = default);
 
     Task<PagedResult<VoucherDto>> PaymentsAsync(VoucherListRequest request, CancellationToken ct = default);
@@ -251,6 +255,17 @@ public sealed class VoucherService(
             applied += amount;
             left -= amount;
         }
+
+        // Then what their returns left over (returned more than was owed on the invoice), oldest first.
+        if (left > 0.004m)
+            foreach (var source in await ReturnCreditsAsync(customerId, ct))
+            {
+                var amount = Math.Min(left, source.Free);
+                if (amount <= 0.004m) break;
+                db.ReturnCreditAllocations.Add(new ReturnCreditAllocation { CustomerId = customerId, SourceSaleInvoiceId = source.Id, SaleInvoiceId = saleInvoiceId, Amount = amount });
+                applied += amount;
+                left -= amount;
+            }
         if (applied > 0)
             await db.SaleInvoices.Where(s => s.Id == saleInvoiceId)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.CollectedAmount, x => x.CollectedAmount + applied), ct);
@@ -264,7 +279,64 @@ public sealed class VoucherService(
         var receipts = await db.ReceiptVouchers.Where(v => v.CustomerId == customerId && v.Status == VoucherStatus.Posted
                 && (v.Purpose == ReceiptPurpose.DebtCollection || v.Purpose == ReceiptPurpose.CustomerDeposit))
             .SumAsync(v => (decimal?)(v.Amount - (db.ReceiptAllocations.Where(a => a.ReceiptVoucherId == v.Id).Sum(a => (decimal?)a.Amount) ?? 0)), ct) ?? 0;
-        return Math.Max(0, openingCredit - openingUsed) + Math.Max(0, receipts);
+        var returns = (await ReturnCreditsAsync(customerId, ct)).Sum(s => s.Free);
+        return Math.Max(0, openingCredit - openingUsed) + Math.Max(0, receipts) + returns;
+    }
+
+    /// <summary>
+    /// The customer's invoices whose returns «على الحساب» left them credit not yet used, oldest first: returned − (total − paid −
+    /// collected), less what it has paid already. Returns cancelled count for nothing (the query filter leaves them out).
+    /// </summary>
+    private async Task<List<(int Id, decimal Free)>> ReturnCreditsAsync(int customerId, CancellationToken ct) =>
+        (await db.SaleInvoices.Where(s => s.CustomerId == customerId && s.Status != SaleStatus.Voided)
+            .Select(s => new
+            {
+                s.Id, s.Date,
+                Free = (db.SaleReturns.Where(r => r.SaleInvoiceId == s.Id && r.Settlement == ReturnSettlement.ReduceBalance).Sum(r => (decimal?)r.Total) ?? 0)
+                    - (s.Total - s.PaidAmount - s.CollectedAmount)
+                    - (db.ReturnCreditAllocations.Where(a => a.SourceSaleInvoiceId == s.Id).Sum(a => (decimal?)a.Amount) ?? 0),
+            })
+            .Where(x => x.Free > 0.004m).OrderBy(x => x.Date).ThenBy(x => x.Id).ToListAsync(ct))
+        .Select(x => (x.Id, x.Free)).ToList();
+
+    public async Task SpendReturnCreditAsync(int customerId, int sourceSaleInvoiceId, CancellationToken ct = default)
+    {
+        var left = (await ReturnCreditsAsync(customerId, ct)).Where(s => s.Id == sourceSaleInvoiceId).Sum(s => s.Free);
+        if (left <= 0.004m) return;
+        var open = await db.SaleInvoices.Where(s => s.CustomerId == customerId && s.Status != SaleStatus.Voided && s.Id != sourceSaleInvoiceId)
+            .Select(s => new
+            {
+                s.Id, s.Date,
+                Open = s.Total - s.PaidAmount - s.CollectedAmount
+                    - (db.SaleReturns.Where(r => r.SaleInvoiceId == s.Id && r.Settlement == ReturnSettlement.ReduceBalance).Sum(r => (decimal?)r.Total) ?? 0),
+            })
+            .Where(x => x.Open > 0.004m).OrderBy(x => x.Date).ThenBy(x => x.Id).ToListAsync(ct);
+        foreach (var invoice in open)
+        {
+            var amount = Math.Min(left, invoice.Open);
+            if (amount <= 0.004m) break;
+            db.ReturnCreditAllocations.Add(new ReturnCreditAllocation { CustomerId = customerId, SourceSaleInvoiceId = sourceSaleInvoiceId, SaleInvoiceId = invoice.Id, Amount = amount });
+            await db.SaleInvoices.Where(s => s.Id == invoice.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.CollectedAmount, x => x.CollectedAmount + amount), ct);
+            left -= amount;
+        }
+    }
+
+    public async Task ReleaseReturnCreditAsync(int sourceSaleInvoiceId, decimal leftOver, CancellationToken ct = default)
+    {
+        var allocations = await db.ReturnCreditAllocations.Where(a => a.SourceSaleInvoiceId == sourceSaleInvoiceId)
+            .OrderByDescending(a => a.Id).ToListAsync(ct);
+        var over = allocations.Sum(a => a.Amount) - Math.Max(0, leftOver);
+        foreach (var a in allocations)
+        {
+            if (over <= 0.004m) break;
+            var amount = Math.Min(over, a.Amount);
+            if (amount == a.Amount) db.ReturnCreditAllocations.Remove(a);
+            else a.Amount -= amount;
+            await db.SaleInvoices.Where(s => s.Id == a.SaleInvoiceId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.CollectedAmount, x => x.CollectedAmount - amount), ct);
+            over -= amount;
+        }
     }
 
     /// <summary>A voided collection gives back what it paid: the invoices are owed again.</summary>

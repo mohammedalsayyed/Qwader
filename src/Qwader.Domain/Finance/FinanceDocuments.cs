@@ -178,6 +178,23 @@ public class OpeningCreditAllocation
     public decimal Amount { get; set; }
 }
 
+/// <summary>
+/// Which invoice a customer's credit from a return paid. A return «على الحساب» first takes off the debt of its own invoice; what
+/// is left over (returned more than was owed on it) is the customer's credit, and pays their other invoices left open — older
+/// ones when the return is made, later ones when they are sold — as an advance would. No money moves; the invoice shows it paid.
+/// Σ per source invoice ≤ what its returns left over.
+/// </summary>
+public class ReturnCreditAllocation
+{
+    public long Id { get; set; }
+    public int CustomerId { get; set; }
+    /// <summary>The invoice whose return left the credit.</summary>
+    public int SourceSaleInvoiceId { get; set; }
+    /// <summary>The invoice it paid.</summary>
+    public int SaleInvoiceId { get; set; }
+    public decimal Amount { get; set; }
+}
+
 public class ReceiptAllocation
 {
     public long Id { get; set; }

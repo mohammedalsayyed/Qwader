@@ -602,11 +602,16 @@ public sealed class SaleService(
             CostMath.RoundMoney(creditAvailable));
     }
 
-    /// <summary>What a customer's invoices (not voided) show owed: total − paid − collected − goods returned against their balance.</summary>
+    /// <summary>
+    /// What a customer's invoices (not voided) show owed: total − paid − collected − goods returned against their balance, of those
+    /// still owed. An invoice returned for more than was owed on it shows nothing owed; what its return left over is credit.
+    /// </summary>
     private async Task<decimal> UnpaidOnInvoicesAsync(int customerId, CancellationToken ct) =>
         await db.SaleInvoices.Where(s => s.CustomerId == customerId && s.Status != SaleStatus.Voided)
-            .SumAsync(s => (decimal?)(s.Total - s.PaidAmount - s.CollectedAmount
-                - (db.SaleReturns.Where(r => r.SaleInvoiceId == s.Id && r.Settlement == ReturnSettlement.ReduceBalance).Sum(r => (decimal?)r.Total) ?? 0)), ct) ?? 0;
+            .Select(s => s.Total - s.PaidAmount - s.CollectedAmount
+                - (db.SaleReturns.Where(r => r.SaleInvoiceId == s.Id && r.Settlement == ReturnSettlement.ReduceBalance).Sum(r => (decimal?)r.Total) ?? 0))
+            .Where(open => open > 0)
+            .SumAsync(open => (decimal?)open, ct) ?? 0;
 
     public async Task<SaleDetailDto> ApplyCustomerCreditAsync(int id, CancellationToken ct = default)
     {
@@ -792,6 +797,9 @@ public sealed class SaleService(
                 if (!invoice.Customer.IsWalkIn)
                     await customers.PostAsync(invoice.CustomerId, CustomerEntryType.Refund, ret.Total, 0, source with { Description = "إعادة المبلغ للعميل" }, now, ct);
             }
+            // Returned more than was owed on this invoice: the rest is the customer's credit, and pays their other open invoices.
+            else if (!invoice.Customer.IsWalkIn)
+                await vouchers.SpendReturnCreditAsync(invoice.CustomerId, invoice.Id, ct);
         }
 
         idempotency.Record(request.IdempotencyKey, ReturnOperation, "SaleReturn", ret.Id.ToString());
@@ -850,6 +858,7 @@ public sealed class SaleService(
         // Money collected later against this invoice stays with the customer as credit: it no longer pays anything.
         await db.ReceiptAllocations.Where(a => a.SaleInvoiceId == id).ExecuteDeleteAsync(ct);
         await db.OpeningCreditAllocations.Where(a => a.SaleInvoiceId == id).ExecuteDeleteAsync(ct);
+        await db.ReturnCreditAllocations.Where(a => a.SaleInvoiceId == id).ExecuteDeleteAsync(ct);
         invoice.CollectedAmount = 0;
         invoice.VoidedAt = now;
         invoice.VoidedById = currentUser.UserId;
@@ -977,6 +986,13 @@ public sealed class SaleService(
                 await accounts.PostAsync(ret.RefundAccountId!.Value, MoneyDirection.In, ret.Total, AccountTransactionCategory.Reversal, source, now, ct);
                 if (!invoice.Customer.IsWalkIn)
                     await customers.PostAsync(invoice.CustomerId, CustomerEntryType.Reversal, 0, ret.Total, source with { Description = "إلغاء إعادة المبلغ للعميل" }, now, ct);
+            }
+            // What the other returns of this invoice still leave over keeps paying; the rest stops (the latest invoices paid first).
+            else
+            {
+                var stillReturned = await db.SaleReturns.Where(r => r.SaleInvoiceId == id && r.Id != ret.Id && r.Settlement == ReturnSettlement.ReduceBalance)
+                    .SumAsync(r => (decimal?)r.Total, ct) ?? 0;
+                await vouchers.ReleaseReturnCreditAsync(id, stillReturned - (invoice.Total - invoice.PaidAmount - invoice.CollectedAmount), ct);
             }
         }
 

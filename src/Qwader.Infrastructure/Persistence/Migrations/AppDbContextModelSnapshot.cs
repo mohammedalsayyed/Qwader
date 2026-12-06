@@ -1314,6 +1314,41 @@ namespace Qwader.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Qwader.Domain.Finance.ReturnCreditAllocation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SaleInvoiceId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SourceSaleInvoiceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("SaleInvoiceId");
+
+                    b.HasIndex("SourceSaleInvoiceId");
+
+                    b.ToTable("ReturnCreditAllocations", t =>
+                        {
+                            t.HasCheckConstraint("CK_ReturnCreditAllocations_Amount", "[Amount] > 0");
+                        });
+                });
+
             modelBuilder.Entity("Qwader.Domain.Identity.AppRole", b =>
                 {
                     b.Property<int>("Id")
@@ -3240,6 +3275,27 @@ namespace Qwader.Infrastructure.Persistence.Migrations
                     b.Navigation("Customer");
 
                     b.Navigation("FinancialAccount");
+                });
+
+            modelBuilder.Entity("Qwader.Domain.Finance.ReturnCreditAllocation", b =>
+                {
+                    b.HasOne("Qwader.Domain.Sales.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Qwader.Domain.Sales.SaleInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("SaleInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Qwader.Domain.Sales.SaleInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("SourceSaleInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Qwader.Domain.Identity.AppUserRole", b =>
