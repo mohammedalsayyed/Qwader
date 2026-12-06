@@ -179,10 +179,10 @@ export function SaleDetailPage() {
         </Card>
 
         {(s.creditAvailable ?? 0) > 0.004 && s.status !== 'Voided' && can(P.SalesCreate) && (
-          // The customer holds credit (old balance «له», an advance) while this invoice shows owed: it pays it, no money moves.
+          // The customer holds credit (old balance «له», an advance, a return on their account) while this invoice shows owed: it pays it, no money moves.
           <Card className="flex flex-wrap items-center justify-between gap-3 border-success/40 bg-green-50 p-4 print:hidden">
             <p className="text-sm leading-6">
-              للعميل رصيد يغطي <b className="tabular">{formatMoney(s.creditAvailable!)}</b> من هذه الفاتورة (رصيد سابق أو دفعة مقدمة).
+              للعميل رصيد يغطي <b className="tabular">{formatMoney(s.creditAvailable!)}</b> من هذه الفاتورة (رصيد سابق، دفعة مقدمة، أو مرتجع على الحساب).
               <span className="block text-muted">السداد منه لا يحرّك أي حساب؛ الفاتورة تصبح مدفوعة بهذا المبلغ.</span>
             </p>
             <Button variant="secondary" loading={applyCredit.isPending} onClick={() => applyCredit.mutate()}>سداد من رصيد العميل</Button>

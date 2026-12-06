@@ -48,7 +48,6 @@ public sealed class ReceiptAllocationConfiguration : IEntityTypeConfiguration<Re
 {
     public void Configure(EntityTypeBuilder<ReceiptAllocation> b)
     {
-        b.Property(a => a.Amount).HasPrecision(18, 2);
         b.HasOne<ReceiptVoucher>().WithMany().HasForeignKey(a => a.ReceiptVoucherId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Qwader.Domain.Sales.Customer>().WithMany().HasForeignKey(a => a.CustomerId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Qwader.Domain.Sales.SaleInvoice>().WithMany().HasForeignKey(a => a.SaleInvoiceId).OnDelete(DeleteBehavior.Restrict);
@@ -104,6 +103,20 @@ public sealed class OpeningCreditAllocationConfiguration : IEntityTypeConfigurat
         b.HasOne<Domain.Sales.Customer>().WithMany().HasForeignKey(a => a.CustomerId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Domain.Sales.SaleInvoice>().WithMany().HasForeignKey(a => a.SaleInvoiceId).OnDelete(DeleteBehavior.Restrict);
         b.ToTable(t => t.HasCheckConstraint("CK_OpeningCreditAllocations_Amount", "[Amount] > 0"));
+    }
+}
+
+public sealed class ReturnCreditAllocationConfiguration : IEntityTypeConfiguration<ReturnCreditAllocation>
+{
+    public void Configure(EntityTypeBuilder<ReturnCreditAllocation> b)
+    {
+        b.HasIndex(a => a.CustomerId);
+        b.HasIndex(a => a.SourceSaleInvoiceId);
+        b.HasIndex(a => a.SaleInvoiceId);
+        b.HasOne<Domain.Sales.Customer>().WithMany().HasForeignKey(a => a.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Domain.Sales.SaleInvoice>().WithMany().HasForeignKey(a => a.SourceSaleInvoiceId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Domain.Sales.SaleInvoice>().WithMany().HasForeignKey(a => a.SaleInvoiceId).OnDelete(DeleteBehavior.Restrict);
+        b.ToTable(t => t.HasCheckConstraint("CK_ReturnCreditAllocations_Amount", "[Amount] > 0"));
     }
 }
 
