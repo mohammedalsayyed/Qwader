@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Lock, LockOpen } from 'lucide-react';
 import { yearClosingApi, type YearClosingStatus } from '@/api/yearClosing';
@@ -39,7 +40,8 @@ export function YearClosingCard() {
       <p className="text-sm text-muted">
         بعد انتهاء السنة تقفلها: تُحفظ ميزانيتها في آخر يوم، ولا يمكن بعدها تسجيل أو تعديل أو إلغاء أي عملية بتاريخ فيها.
         الأرصدة (الحسابات، ديون العملاء والموردين، المخزون) تكمل في السنة الجديدة، وفواتير السنة المقفلة وتقاريرها تبقى ظاهرة كما هي.
-        لا يُحذف شيء. الشرح كامل في «التعليمات».
+        لا يُحذف شيء.{' '}
+        <Link to="/help?tab=year" className="font-semibold text-brand-700 underline">الشرح الكامل في «التعليمات»</Link>
       </p>
       {s && (
         <>
