@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
 using Qwader.Application.Auth;
+using Qwader.Application.Common;
 using Qwader.Application.Customers;
 using Qwader.Application.Finance;
+using Qwader.Application.Reports;
 using Qwader.Application.Sales;
 using Qwader.Application.Settings;
 using Qwader.Application.Users;
@@ -74,6 +76,50 @@ public sealed class MoneyDetailsTests(ApiFactory factory)
         {
             (await admin.PutAsJsonAsync("/api/settings", settings)).EnsureSuccessStatusCode();
         }
+    }
+
+    [Fact]
+    public async Task The_returns_add_up_to_the_sales_card_and_say_how_each_was_settled()
+    {
+        var admin = await factory.LoginAsync();
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        async Task<ReturnsDetailsDto> Returns() => await (await admin.GetAsync("/api/sales/returns-details?pageSize=100")).ReadAsync<ReturnsDetailsDto>();
+        var before = await Returns();
+
+        var cash = (await admin.LookupsAsync()).Accounts.First(a => a.Type == FinancialAccountType.Cash).Id;
+        var customer = await (await admin.PostAsJsonAsync("/api/customers", new SaveCustomerRequest(TestData.Unique("عميل مرتجع"), null, null, null))).ReadAsync<CustomerDto>();
+        var product = await admin.CreateProductAsync(retail: 50, openingQuantity: 20, openingCost: 30);
+        async Task<SaleDetailDto> Sell(int quantity, int? customerId, SalePaymentInput[] payments) => await (await admin.PostAsJsonAsync("/api/sales",
+            new CreateSaleRequest(Guid.NewGuid(), PriceTier.Retail, customerId, null, null, 0, [new(product.Id, quantity, 50)], payments, null))).ReadAsync<SaleDetailDto>();
+
+        var paid = await Sell(2, null, [new(cash, 100)]);
+        var credit = await Sell(3, customer.Id, [new(cash, 50)]);
+        (await admin.PostAsJsonAsync($"/api/sales/{paid.Id}/returns", new SaleReturnRequest(Guid.NewGuid(), ReturnSettlement.Refund, cash, "مكسور",
+            [new(paid.Lines[0].Id, 1, ReturnCondition.Sellable)]))).EnsureSuccessStatusCode();                    // 50 given back from the cash box
+        (await admin.PostAsJsonAsync($"/api/sales/{credit.Id}/returns", new SaleReturnRequest(Guid.NewGuid(), ReturnSettlement.ReduceBalance, null, null,
+            [new(credit.Lines[0].Id, 3, ReturnCondition.Sellable)]))).EnsureSuccessStatusCode();                  // all of it, off the customer's account
+
+        var returns = await Returns();
+        var summary = await (await admin.GetAsync("/api/sales/summary")).ReadAsync<SalesSummaryDto>();
+        var period = await (await admin.GetAsync($"/api/reports/period?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}")).ReadAsync<PeriodReportDto>();
+        returns.Total.Should().Be(summary.Returns, "the same returns as the card");
+        returns.Total.Should().Be(period.Returns);
+        returns.Rows.Items.Sum(r => r.Total).Should().Be(returns.Total);
+        (returns.Refunded - before.Refunded).Should().Be(50);
+        (returns.OnAccount - before.OnAccount).Should().Be(150);
+        (returns.Count - before.Count).Should().Be(2);
+
+        var mine = returns.Rows.Items.Where(r => r.SaleInvoiceId == paid.Id || r.SaleInvoiceId == credit.Id).ToList();
+        mine.Single(r => r.SaleInvoiceId == paid.Id).Should().Match<ReturnRowDto>(r => r.Settlement == ReturnSettlement.Refund && r.RefundAccount != null
+            && r.CustomerId == null && r.InvoiceNumber == paid.Number && r.Reason == "مكسور" && r.CreatedBy != null);
+        mine.Single(r => r.SaleInvoiceId == credit.Id).Should().Match<ReturnRowDto>(r => r.Settlement == ReturnSettlement.ReduceBalance && r.RefundAccount == null
+            && r.CustomerId == customer.Id && r.Total == 150);
+
+        // «عليها مرتجع» brings the invoice returned in full too, not only the one returned in part.
+        var listed = await (await admin.GetAsync($"/api/sales?status=PartiallyReturned&pageSize=100&from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"))
+            .ReadAsync<PagedResult<SaleListItemDto>>();
+        listed.Items.Select(i => i.Id).Should().Contain([paid.Id, credit.Id]);
+        listed.Items.Should().OnlyContain(i => i.Status == SaleStatus.PartiallyReturned || i.Status == SaleStatus.Returned);
     }
 
     [Fact]

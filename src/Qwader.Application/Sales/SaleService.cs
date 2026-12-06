@@ -505,7 +505,9 @@ public sealed class SaleService(
     {
         var query = db.SaleInvoices.AsNoTracking();
         if (!CanSeeAll) query = query.Where(s => s.SalespersonId == currentUser.UserId);
-        if (request.Status is { } status) query = query.Where(s => s.Status == status);
+        // «عليها مرتجع»: part or all of it returned.
+        if (request.Status is SaleStatus.PartiallyReturned) query = query.Where(s => s.Status == SaleStatus.PartiallyReturned || s.Status == SaleStatus.Returned);
+        else if (request.Status is { } status) query = query.Where(s => s.Status == status);
         if (request.CustomerId is { } customerId) query = query.Where(s => s.CustomerId == customerId);
         if (request.NeedsReview == true) query = query.Where(s => s.ReviewNote != null && s.ReviewedAt == null);
         if (request.Unpaid == true)
