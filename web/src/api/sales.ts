@@ -253,6 +253,41 @@ export interface ReturnsDetails {
   rows: PagedResult<ReturnRow>;
 }
 
+/** An invoice of the period paid after the sale: from the customer's credit or by a receipt. */
+export interface ReconcileItem {
+  saleInvoiceId: number;
+  invoiceNumber: string;
+  customerName: string;
+  /** «رصيد سابق»، «مرتجع INV-…» or the receipt's number. */
+  source: string;
+  amount: number;
+}
+
+/**
+ * «من المبيعات إلى المستلم», from the same figures as the home screen's cards:
+ * netSales + returns = invoices; invoices − newDebt − fromCredit − collectedLater (+ other) = paidAtSale;
+ * paidAtSale + debtCollected + deposits − refunded = received.
+ */
+export interface SalesReconcile {
+  ownSalesOnly: boolean;
+  netSales: number;
+  returns: number;
+  returnCount: number;
+  invoices: number;
+  invoiceCount: number;
+  newDebt: number;
+  fromCredit: number;
+  collectedLater: number;
+  paidAtSale: number;
+  other: number;
+  debtCollected: number;
+  deposits: number;
+  refunded: number;
+  received: number;
+  creditItems: ReconcileItem[];
+  collectedItems: ReconcileItem[];
+}
+
 /**
  * The sale as the server counts it: quantities to three decimals, money to two. A cart, an invoice put aside or a sale saved
  * without internet by an older copy of the app may hold 0.7349999999999999 for 0.735, which the server refuses.
@@ -267,6 +302,7 @@ export const cleanSale = (i: CreateSaleInput): CreateSaleInput => ({
 export const salesApi = {
   receivedDetails: (q: { from?: string; to?: string; kind?: ReceivedKind; page: number; pageSize: number }) => api<ReceivedDetails>('/sales/received-details', { query: q }),
   debtDetails: (q: { from?: string; to?: string; customerId?: number; page: number; pageSize: number }) => api<DebtDetails>('/sales/debt-details', { query: q }),
+  reconcile: (from?: string, to?: string) => api<SalesReconcile>('/sales/reconcile', { query: { from, to } }),
   returnsDetails: (q: { from?: string; to?: string; page: number; pageSize: number }) => api<ReturnsDetails>('/sales/returns-details', { query: q }),
   create: (input: CreateSaleInput) => api<Sale>('/sales', { method: 'POST', body: cleanSale(input) }),
   /** Edits a sale: the old invoice is voided and this one made, together (one or neither). */

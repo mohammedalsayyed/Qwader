@@ -15,8 +15,8 @@ interface SheetProps { from?: string; to?: string; title: string; onClose: () =>
 const LINK = 'font-semibold text-brand-700 underline';
 
 /** «المبالغ المستلمة», opened: how much from sales, from debts collected, from advances, what was given back — and each one. */
-export function ReceivedSheet({ from, to, title, onClose }: SheetProps) {
-  const [kind, setKind] = useState<ReceivedKind | 'all'>('all');
+export function ReceivedSheet({ from, to, title, onClose, initialKind }: SheetProps & { initialKind?: ReceivedKind }) {
+  const [kind, setKind] = useState<ReceivedKind | 'all'>(initialKind ?? 'all');
   const [page, setPage] = useState(1);
   const query = useQuery({
     queryKey: ['received-details', from, to, kind, page],

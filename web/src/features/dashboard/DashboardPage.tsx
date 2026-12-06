@@ -24,6 +24,7 @@ import { P, type Permission } from '@/auth/permissions';
 import { formatDate, formatMoney, localToday } from '@/lib/format';
 import { Profit } from '@/features/profit/ProfitLock';
 import { DebtSheet, ReceivedSheet, ReturnsSheet } from './MoneySheets';
+import { Reconcile, type ReconcileOpen } from './Reconcile';
 
 interface QuickAction {
   to: string;
@@ -134,7 +135,7 @@ function TodayStats() {
   const withProfit = can(P.ProfitView) && can(P.ReportsSales, P.ReportsProfit, P.ReportsFinancial);
   // «اليوم» unless the user picks another period; not remembered, so the home screen always opens on today.
   const [range, setRange] = useState<DateRangeValue>({ preset: 'today', ...resolveRange('today') });
-  const [details, setDetails] = useState<'received' | 'debt' | 'returns' | null>(null);
+  const [details, setDetails] = useState<ReconcileOpen | null>(null);
   const { from, to } = rangeBounds(range);
   const ready = range.preset !== 'custom' || (!!from && !!to);
   const summary = useQuery({ queryKey: ['sales-summary', from, to], queryFn: () => salesApi.summary(from, to), refetchInterval: 60_000, enabled: ready,
@@ -163,7 +164,7 @@ function TodayStats() {
         <div className="mb-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
           <Stat label="المبيعات (الإيرادات)" value={money(r?.netSales)} onClick={() => navigate('/sales')}
             hint={r ? `${r.invoiceCount} فاتورة${r.returns > 0 && !openable ? ` · بعد مرتجعات ${formatMoney(r.returns)}` : ''}` : undefined}
-            footer={r && r.returns > 0 && openable ? <ReturnsLink amount={r.returns} onClick={() => setDetails('returns')} /> : undefined} />
+            footer={r && r.returns > 0 && openable ? <ReturnsLink amount={r.returns} onClick={() => setDetails({ sheet: 'returns' })} /> : undefined} />
           <Stat label="إجمالي الربح" value={<Profit>{money(r?.grossProfit)}</Profit>} tone={tone(r?.grossProfit)} hint="المبيعات − سعر الشراء" />
           <Stat label="المصروفات" value={money(r?.totalExpenses ?? r?.expenses)} tone={r && (r.totalExpenses ?? 0) > 0 ? 'warning' : 'default'}
             hint="رواتب، أعطال، مصاريف تشغيلية" onClick={() => navigate('/expenses')} />
@@ -175,18 +176,19 @@ function TodayStats() {
         {!withProfit && (
           <Stat label="المبيعات (الإيرادات)" value={value(s?.netSales)} onClick={() => navigate('/sales')}
             hint={s && s.returns > 0 && !openable ? `بعد مرتجعات ${formatMoney(s.returns)}` : undefined}
-            footer={s && s.returns > 0 && openable ? <ReturnsLink amount={s.returns} onClick={() => setDetails('returns')} /> : undefined} />
+            footer={s && s.returns > 0 && openable ? <ReturnsLink amount={s.returns} onClick={() => setDetails({ sheet: 'returns' })} /> : undefined} />
         )}
         <Stat label="عدد الفواتير" value={s ? s.invoiceCount : '…'} onClick={() => navigate('/sales')} />
-        <Stat label="المبالغ المستلمة" value={value(s?.received)} onClick={openable ? () => setDetails('received') : undefined}
+        <Stat label="المبالغ المستلمة" value={value(s?.received)} onClick={openable ? () => setDetails({ sheet: 'received' }) : undefined}
           hint={s?.receivedByAccount.slice(0, 2).map((a) => `${a.accountName} ${formatMoney(a.amount)}`).join(' · ') || undefined} />
         <Stat label={range.preset === 'today' ? 'ديون جديدة اليوم' : 'ديون جديدة'} value={value(s?.newDebt)} tone={s && s.newDebt > 0 ? 'warning' : 'default'}
-          onClick={openable ? () => setDetails('debt') : undefined} />
+          onClick={openable ? () => setDetails({ sheet: 'debt' }) : undefined} />
       </div>
-      {details === 'received' && <ReceivedSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
-      {details === 'debt' && <DebtSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
-      {details === 'returns' && <ReturnsSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
+      {details?.sheet === 'received' && <ReceivedSheet from={from} to={to} title={title} initialKind={details.kind} onClose={() => setDetails(null)} />}
+      {details?.sheet === 'debt' && <DebtSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
+      {details?.sheet === 'returns' && <ReturnsSheet from={from} to={to} title={title} onClose={() => setDetails(null)} />}
       {can(P.DashboardCashFlow) && <CashFlow from={from} to={to} ready={ready} />}
+      {can(P.DashboardCashFlow) && <Reconcile from={from} to={to} ready={ready} openable={openable} onOpen={setDetails} />}
     </section>
   );
 }

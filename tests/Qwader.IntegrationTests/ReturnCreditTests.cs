@@ -99,6 +99,28 @@ public sealed class ReturnCreditTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task From_sales_to_money_received_adds_up_to_the_home_screen_cards()
+    {
+        var s = await SetupAsync();
+        var first = await SaleAsync(s, 350, 150);
+        await ReturnAllAsync(s, first);
+        var cooker = await SaleAsync(s, 400, 250);
+
+        var summary = await (await s.Admin.GetAsync("/api/sales/summary")).ReadAsync<SalesSummaryDto>();
+        var r = await (await s.Admin.GetAsync("/api/sales/reconcile")).ReadAsync<SalesReconcileDto>();
+
+        // The same figures as the cards, and each step adds up.
+        (r.NetSales, r.NewDebt, r.Received, r.InvoiceCount).Should().Be((summary.NetSales, summary.NewDebt, summary.Received, summary.InvoiceCount));
+        r.Invoices.Should().Be(r.NetSales + r.Returns);
+        (r.Invoices - r.NewDebt - r.FromCredit - r.CollectedLater + r.Other).Should().Be(r.PaidAtSale);
+        (r.PaidAtSale + r.DebtCollected + r.Deposits - r.Refunded).Should().Be(r.Received);
+
+        // The cooker's 150 paid from the return shows with the invoice it came from.
+        r.CreditItems.Should().ContainSingle(i => i.SaleInvoiceId == cooker.Id)
+            .Which.Should().Match<ReconcileItemDto>(i => i.Amount == 150 && i.Source == $"مرتجع {first.Number}");
+    }
+
+    [Fact]
     public async Task An_invoice_left_owed_before_the_fix_can_be_paid_from_the_return_credit()
     {
         var s = await SetupAsync();

@@ -52,8 +52,28 @@ public sealed record ReturnRowDto(int Id, string Number, DateTime Date, int Sale
 public sealed record ReturnsDetailsDto(DateOnly From, DateOnly To, bool OwnSalesOnly, decimal Total, int Count, decimal Refunded, decimal OnAccount,
     PagedResult<ReturnRowDto> Rows);
 
+/// <param name="Source">What paid it: «رصيد سابق»، «مرتجع INV-…» or the receipt's number.</param>
+public sealed record ReconcileItemDto(int SaleInvoiceId, string InvoiceNumber, string CustomerName, string Source, decimal Amount);
+
+/// <summary>
+/// From «المبيعات» to «المبالغ المستلمة» for one period, from the same figures as the home screen's cards:
+/// NetSales + Returns = Invoices; Invoices − NewDebt − FromCredit − CollectedLater = PaidAtSale (+ Other, unexplained, normally 0);
+/// PaidAtSale + DebtCollected + Deposits − Refunded = Received.
+/// </summary>
+/// <param name="Returns">Returns made in the period, both kinds (taken off the sales; money given back is in <paramref name="Refunded"/>).</param>
+/// <param name="FromCredit">Of the period's invoices: paid from the customer's credit (old balance «له», a return on account) — no money.</param>
+/// <param name="CollectedLater">Of the period's invoices: paid later by a receipt (its money is in <paramref name="DebtCollected"/> when in the period).</param>
+/// <param name="Other">Money paid at the sale that is not of the period's invoices as they stand (paid on another day than the invoice's…).</param>
+public sealed record SalesReconcileDto(DateOnly From, DateOnly To, bool OwnSalesOnly,
+    decimal NetSales, decimal Returns, int ReturnCount, decimal Invoices, int InvoiceCount, decimal NewDebt,
+    decimal FromCredit, decimal CollectedLater, decimal PaidAtSale, decimal Other,
+    decimal DebtCollected, decimal Deposits, decimal Refunded, decimal Received,
+    IReadOnlyList<ReconcileItemDto> CreditItems, IReadOnlyList<ReconcileItemDto> CollectedItems);
+
 public interface ISalesMoneyDetails
 {
+    /// <summary>Why «المبيعات» and «المبالغ المستلمة» differ, step by step, from the home screen's own summary.</summary>
+    Task<SalesReconcileDto> ReconcileAsync(SalesSummaryDto summary, CancellationToken ct = default);
     /// <summary>The returns made in the period («بعد مرتجعات» on the home screen's sales card), whatever the invoice's date.</summary>
     Task<ReturnsDetailsDto> ReturnsAsync(DateOnly? from, DateOnly? to, PagedRequest paging, CancellationToken ct = default);
     /// <summary>What «المبالغ المستلمة» on the home screen is made of.</summary>
@@ -185,6 +205,54 @@ public sealed class SalesMoneyDetails(IAppDbContext db, ICurrentUser currentUser
 
         return new ReceivedDetailsDto(start, end, ownOnly, byAccount.Sum(a => a.Amount), groups, byAccount,
             new PagedResult<ReceivedRowDto>(rows, page.Page, page.PageSize, page.TotalCount));
+    }
+
+    public async Task<SalesReconcileDto> ReconcileAsync(SalesSummaryDto summary, CancellationToken ct = default)
+    {
+        var (startUtc, endUtc) = clock.LocalDaysToUtcRange(summary.From, summary.To);
+        var ownOnly = summary.OwnSalesOnly;
+        var me = currentUser.UserId;
+
+        // The same invoices and returns as the summary's cards.
+        var invoices = db.SaleInvoices.AsNoTracking().Where(s => s.Date >= startUtc && s.Date < endUtc && s.Status != SaleStatus.Voided);
+        if (ownOnly) invoices = invoices.Where(s => s.SalespersonId == me);
+        var returns = db.SaleReturns.AsNoTracking().Where(r => r.Date >= startUtc && r.Date < endUtc);
+        if (ownOnly) returns = returns.Where(r => r.SaleInvoice.SalespersonId == me);
+        var returnCount = await returns.CountAsync(ct);
+        var invoiceIds = invoices.Select(s => s.Id);
+
+        var received = await Received(db, startUtc, endUtc, ownOnly, me).GroupBy(t => t.Category)
+            .Select(g => new { Category = g.Key, Amount = g.Sum(t => t.Direction == MoneyDirection.In ? t.Amount : -t.Amount) }).ToListAsync(ct);
+        decimal Got(AccountTransactionCategory c) => received.Where(r => r.Category == c).Sum(r => r.Amount);
+
+        // What paid the period's invoices after the sale, each with its source.
+        var opening = await db.OpeningCreditAllocations.AsNoTracking().Where(a => invoiceIds.Contains(a.SaleInvoiceId))
+            .Select(a => new { a.SaleInvoiceId, Source = "رصيد سابق", a.Amount }).ToListAsync(ct);
+        var fromReturns = await db.ReturnCreditAllocations.AsNoTracking().Where(a => invoiceIds.Contains(a.SaleInvoiceId))
+            .Select(a => new { a.SaleInvoiceId, Source = "مرتجع " + db.SaleInvoices.Where(s => s.Id == a.SourceSaleInvoiceId).Select(s => s.Number).FirstOrDefault(), a.Amount })
+            .ToListAsync(ct);
+        var receipts = await db.ReceiptAllocations.AsNoTracking().Where(a => a.SaleInvoiceId != null && invoiceIds.Contains(a.SaleInvoiceId.Value))
+            .Select(a => new { SaleInvoiceId = a.SaleInvoiceId!.Value, Source = db.ReceiptVouchers.Where(v => v.Id == a.ReceiptVoucherId).Select(v => v.Number).FirstOrDefault() ?? "", a.Amount })
+            .ToListAsync(ct);
+        var ids = opening.Concat(fromReturns).Concat(receipts).Select(a => a.SaleInvoiceId).Distinct().ToList();
+        var names = await db.SaleInvoices.AsNoTracking().Where(s => ids.Contains(s.Id))
+            .Select(s => new { s.Id, s.Number, s.CustomerName }).ToDictionaryAsync(s => s.Id, ct);
+        List<ReconcileItemDto> Items(IEnumerable<(int SaleInvoiceId, string Source, decimal Amount)> rows) => rows
+            .Select(a => new ReconcileItemDto(a.SaleInvoiceId, names[a.SaleInvoiceId].Number, names[a.SaleInvoiceId].CustomerName, a.Source, a.Amount))
+            .OrderBy(i => i.InvoiceNumber).ToList();
+        var creditItems = Items(opening.Concat(fromReturns).Select(a => (a.SaleInvoiceId, a.Source, a.Amount)));
+        var collectedItems = Items(receipts.Select(a => (a.SaleInvoiceId, a.Source, a.Amount)));
+
+        var invoicesTotal = summary.NetSales + summary.Returns;
+        var fromCredit = creditItems.Sum(i => i.Amount);
+        var collectedLater = collectedItems.Sum(i => i.Amount);
+        var paidAtSale = Got(AccountTransactionCategory.SaleReceipt);
+        var other = paidAtSale - (invoicesTotal - summary.NewDebt - fromCredit - collectedLater);
+
+        return new SalesReconcileDto(summary.From, summary.To, ownOnly, summary.NetSales, summary.Returns, returnCount, invoicesTotal, summary.InvoiceCount,
+            summary.NewDebt, fromCredit, collectedLater, paidAtSale, other,
+            Got(AccountTransactionCategory.DebtCollection), Got(AccountTransactionCategory.CustomerDeposit), -Got(AccountTransactionCategory.SaleRefund),
+            summary.Received, creditItems, collectedItems);
     }
 
     public async Task<ReturnsDetailsDto> ReturnsAsync(DateOnly? from, DateOnly? to, PagedRequest paging, CancellationToken ct = default)
