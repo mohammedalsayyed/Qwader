@@ -76,7 +76,8 @@ export interface Sale {
   payments: { id: number; accountId: number; accountName: string; amount: number; reference: string | null }[];
   /** Every return, cancelled ones too (voidedAt set): those count for nothing and are shown for the history only. */
   returns: { id: number; number: string; date: string; total: number; settlement: ReturnSettlement; reason: string | null;
-    voidedAt: string | null; voidReason: string | null; refundAccountName: string | null }[];
+    voidedAt: string | null; voidReason: string | null; refundAccountName: string | null;
+    lines?: ReturnLine[]; createdBy?: string | null; voidedBy?: string | null }[];
   transfers: { id: number; number: string; amount: number; accountName: string; reference: string | null; status: 'Pending' | 'Confirmed' | 'Rejected'; accountId?: number }[];
   soldOffline: boolean;
   /** What an offline sale broke (one problem per line), for a manager to review. */
@@ -225,6 +226,15 @@ export interface DebtDetails {
 }
 
 /** One return of the period: the invoice it came from may be older. */
+/** One product of a return, in the unit it was sold in; Sellable went back on the shelf, Damaged did not. */
+export interface ReturnLine {
+  productName: string;
+  unit: string;
+  quantity: number;
+  total: number;
+  condition: ReturnCondition;
+}
+
 export interface ReturnRow {
   id: number;
   number: string;
@@ -241,6 +251,7 @@ export interface ReturnRow {
   refundAccount: string | null;
   reason: string | null;
   createdBy: string | null;
+  lines?: ReturnLine[];
 }
 
 /** The returns behind the home screen's «بعد مرتجعات» (adds up to it). */

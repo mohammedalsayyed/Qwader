@@ -45,7 +45,8 @@ public sealed record DebtDetailsDto(DateOnly From, DateOnly To, bool OwnSalesOnl
 /// <param name="RefundAccount">The account the money was given back from (<see cref="ReturnSettlement.Refund"/>); null when it came off
 /// the customer's account (their debt, or credit «له» beyond it).</param>
 public sealed record ReturnRowDto(int Id, string Number, DateTime Date, int SaleInvoiceId, string InvoiceNumber, DateTime InvoiceDate,
-    int? CustomerId, string CustomerName, decimal Total, ReturnSettlement Settlement, string? RefundAccount, string? Reason, string? CreatedBy);
+    int? CustomerId, string CustomerName, decimal Total, ReturnSettlement Settlement, string? RefundAccount, string? Reason, string? CreatedBy,
+    IReadOnlyList<SaleReturnLineDto>? Lines = null);
 
 /// <param name="Refunded">Of <paramref name="Total"/>: money given back from an account.</param>
 /// <param name="OnAccount">Of <paramref name="Total"/>: taken off the customer's account (no money moved).</param>
@@ -271,7 +272,9 @@ public sealed class SalesMoneyDetails(IAppDbContext db, ICurrentUser currentUser
             .Select(r => new ReturnRowDto(r.Id, r.Number, r.Date, r.SaleInvoiceId, r.SaleInvoice.Number, r.SaleInvoice.Date,
                 r.SaleInvoice.Customer.IsWalkIn ? null : r.SaleInvoice.CustomerId, r.SaleInvoice.CustomerName, r.Total, r.Settlement,
                 db.FinancialAccounts.Where(a => a.Id == r.RefundAccountId).Select(a => a.Name).FirstOrDefault(), r.Reason,
-                db.Users.Where(u => u.Id == r.CreatedById).Select(u => u.FullName).FirstOrDefault()))
+                db.Users.Where(u => u.Id == r.CreatedById).Select(u => u.FullName).FirstOrDefault(),
+                r.Lines.OrderBy(l => l.Id).Select(l => new SaleReturnLineDto(l.SaleInvoiceLine.ProductName,
+                    l.SaleInvoiceLine.UnitName ?? l.SaleInvoiceLine.Product.Unit.Name, l.Quantity, l.LineTotal, l.Condition)).ToList()))
             .ToPagedAsync(paging, ct);
 
         return new ReturnsDetailsDto(start, end, ownOnly, sums.Sum(s => s.Total), sums.Sum(s => s.Count),

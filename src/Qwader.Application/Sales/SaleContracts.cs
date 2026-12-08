@@ -57,8 +57,12 @@ public sealed record SalePaymentDto(int Id, int AccountId, string AccountName, d
 
 public sealed record SalePendingTransferDto(int Id, string Number, decimal Amount, string AccountName, string? Reference, Domain.Finance.TransferStatus Status, int AccountId = 0);
 
+/// <summary>One product of a return: how much came back, in the unit it was sold in, and whether it went back on the shelf.</summary>
+public sealed record SaleReturnLineDto(string ProductName, string Unit, decimal Quantity, decimal Total, ReturnCondition Condition);
+
 public sealed record SaleReturnSummaryDto(int Id, string Number, DateTime Date, decimal Total, ReturnSettlement Settlement, string? Reason,
-    DateTime? VoidedAt = null, string? VoidReason = null, string? RefundAccountName = null);
+    DateTime? VoidedAt = null, string? VoidReason = null, string? RefundAccountName = null,
+    IReadOnlyList<SaleReturnLineDto>? Lines = null, string? CreatedBy = null, string? VoidedBy = null);
 
 public sealed record SaleDetailDto(
     int Id, string Number, DateTime Date, SaleStatus Status, PriceTier PriceTier,
