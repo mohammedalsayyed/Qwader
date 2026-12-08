@@ -69,7 +69,14 @@ public sealed class ReturnCreditTests(ApiFactory factory)
         await NoIntegrityIssuesAsync(s, first.Id, cooker.Id);
 
         // Cancelling the return: the first invoice owes its 200 again and the credit no longer pays the cooker.
-        var returnId = (await GetAsync(s, first.Id)).Returns.Single().Id;
+        // The invoice names what came back and who recorded it; so does the home screen's returns list.
+        var ret = (await GetAsync(s, first.Id)).Returns.Single();
+        ret.Lines.Should().ContainSingle().Which.Should().Match<SaleReturnLineDto>(l => l.Quantity == 1 && l.Total == 350 && l.Condition == ReturnCondition.Sellable
+            && l.ProductName == first.Lines[0].ProductName);
+        ret.CreatedBy.Should().NotBeNullOrEmpty();
+        var listed = await (await s.Admin.GetAsync("/api/sales/returns-details?page=1&pageSize=100")).ReadAsync<ReturnsDetailsDto>();
+        listed.Rows.Items.Single(r => r.Id == ret.Id).Lines.Should().ContainSingle(l => l.ProductName == first.Lines[0].ProductName);
+        var returnId = ret.Id;
         (await s.Admin.PostAsJsonAsync($"/api/sales/{first.Id}/returns/{returnId}/void", new VoidRequest("اختبار"))).EnsureSuccessStatusCode();
         (await BalanceAsync(s)).Should().Be(350);
         (await GetAsync(s, first.Id)).Remaining.Should().Be(200);

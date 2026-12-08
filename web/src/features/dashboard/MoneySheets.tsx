@@ -7,6 +7,7 @@ import { P } from '@/auth/permissions';
 import { EmptyState, ErrorState, FilterChips, Pagination, Spinner } from '@/components/ui/Feedback';
 import { Sheet } from '@/components/ui/Sheet';
 import { cn } from '@/lib/cn';
+import { ReturnLines } from '@/features/sales/ReturnLines';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
 
@@ -234,7 +235,8 @@ function ReturnItem({ row: r }: { row: ReturnRow }) {
           {can(P.SalesCreate, P.SalesViewAll) ? <Link to={`/sales/${r.saleInvoiceId}`} className={cn('ltr inline-block', LINK)}>{r.invoiceNumber}</Link> : <span className="ltr inline-block">{r.invoiceNumber}</span>}
           {' '}بتاريخ {formatDate(r.invoiceDate)}
         </span>
-        <span className="block text-xs text-muted">{how}{r.createdBy ? ` · ${r.createdBy}` : ''}{r.reason ? ` · ${r.reason}` : ''}</span>
+        <ReturnLines lines={r.lines} className="my-1" />
+        <span className="block text-xs text-muted">{how}{r.createdBy ? ` · سجّله ${r.createdBy}` : ''}{r.reason ? ` · ${r.reason}` : ''}</span>
       </span>
       <span className="tabular shrink-0 font-bold text-danger" dir="ltr">{formatMoney(r.total)}</span>
     </li>

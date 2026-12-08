@@ -24,6 +24,7 @@ import { InvoiceExpenses } from '@/components/finance/InvoiceExpenses';
 import { useLookups, useStoreSettings } from '@/lib/queries';
 import type { Settings } from '@/api/endpoints';
 import { Profit } from '@/features/profit/ProfitLock';
+import { ReturnLines } from './ReturnLines';
 
 /** An invoice made without internet that broke a rule a connected till would have refused: shown until a manager reviews it. */
 function ReviewNote({ sale: s }: { sale: Sale }) {
@@ -217,8 +218,9 @@ export function SaleDetailPage() {
                       <span className={cn('ltr inline-block', r.voidedAt && 'line-through')}>{r.number}</span>
                       {r.voidedAt && <span className="ms-2"><Badge tone="danger">ملغى</Badge></span>}
                     </p>
-                    <p className="text-xs text-muted">{formatDateTime(r.date)} · {r.settlement === 'Refund' ? `استرداد مبلغ${r.refundAccountName ? ` من ${r.refundAccountName}` : ''}` : 'خصم من دين العميل'}{r.reason && ` · ${r.reason}`}</p>
-                    {r.voidedAt && <p className="text-xs text-danger">أُلغي في {formatDateTime(r.voidedAt)} — {r.voidReason}</p>}
+                    <p className="text-xs text-muted">{formatDateTime(r.date)} · {r.settlement === 'Refund' ? `استرداد مبلغ${r.refundAccountName ? ` من ${r.refundAccountName}` : ''}` : 'خصم من دين العميل'}{r.createdBy && ` · سجّله ${r.createdBy}`}{r.reason && ` · ${r.reason}`}</p>
+                    <ReturnLines lines={r.lines} className={cn('mt-1 rounded-lg bg-canvas px-2.5 py-1.5', r.voidedAt && 'line-through')} />
+                    {r.voidedAt && <p className="text-xs text-danger">أُلغي في {formatDateTime(r.voidedAt)}{r.voidedBy && ` بواسطة ${r.voidedBy}`} — {r.voidReason}</p>}
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={cn('tabular font-bold', r.voidedAt && 'line-through')}>{formatMoney(r.total)}</span>
@@ -626,7 +628,11 @@ function SaleLineRow({ line: l }: { line: Sale['lines'][number] }) {
             {l.lineDiscount > 0 && <> − خصم {formatMoney(l.lineDiscount)}</>}
             {l.unitCost != null && <> · التكلفة {formatCost(l.unitCost)}</>}
           </p>
-          {l.returnedQuantity > 0 && <p className="text-xs text-warning">مرتجع: <span className="tabular">{formatQuantity(l.returnedQuantity)}</span></p>}
+          {l.returnedQuantity > 0 && (
+            <p className="mt-1"><Badge tone="warning">
+              {l.returnedQuantity >= l.quantity ? 'مرتجع بالكامل' : `مرتجع ${formatQuantity(l.returnedQuantity)} من ${formatQuantity(l.quantity)}`}
+            </Badge></p>
+          )}
           {l.priceOverridden && <p className="text-xs text-danger">بيع بأقل من الحد الأدنى بصلاحية خاصة</p>}
         </div>
         <p className="tabular shrink-0 font-bold">{formatMoney(l.lineTotal)}</p>

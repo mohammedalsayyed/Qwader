@@ -564,7 +564,11 @@ public sealed class SaleService(
         // Cancelled returns are listed (marked) for the history; they count for nothing.
         var allReturns = await db.SaleReturns.IgnoreQueryFilters().AsNoTracking().Where(r => r.SaleInvoiceId == id).OrderBy(r => r.Id)
             .Select(r => new SaleReturnSummaryDto(r.Id, r.Number, r.Date, r.Total, r.Settlement, r.Reason, r.VoidedAt, r.VoidReason,
-                db.FinancialAccounts.Where(a => a.Id == r.RefundAccountId).Select(a => a.Name).FirstOrDefault())).ToListAsync(ct);
+                db.FinancialAccounts.Where(a => a.Id == r.RefundAccountId).Select(a => a.Name).FirstOrDefault(),
+                r.Lines.OrderBy(l => l.Id).Select(l => new SaleReturnLineDto(l.SaleInvoiceLine.ProductName,
+                    l.SaleInvoiceLine.UnitName ?? l.SaleInvoiceLine.Product.Unit.Name, l.Quantity, l.LineTotal, l.Condition)).ToList(),
+                db.Users.Where(u => u.Id == r.CreatedById).Select(u => u.FullName).FirstOrDefault(),
+                db.Users.Where(u => u.Id == r.VoidedById).Select(u => u.FullName).FirstOrDefault())).ToListAsync(ct);
         var returns = allReturns.Where(r => r.VoidedAt is null).ToList();
         var returnedCost = await db.SaleReturns.Where(r => r.SaleInvoiceId == id).SumAsync(r => (decimal?)r.Lines
             .Where(l => l.Condition == ReturnCondition.Sellable).Sum(l => l.Quantity * l.UnitCost), ct) ?? 0;
