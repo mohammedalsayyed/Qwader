@@ -232,16 +232,19 @@ public sealed class SalesMoneyDetails(IAppDbContext db, ICurrentUser currentUser
         var fromReturns = await db.ReturnCreditAllocations.AsNoTracking().Where(a => invoiceIds.Contains(a.SaleInvoiceId))
             .Select(a => new { a.SaleInvoiceId, Source = "مرتجع " + db.SaleInvoices.Where(s => s.Id == a.SourceSaleInvoiceId).Select(s => s.Number).FirstOrDefault(), a.Amount })
             .ToListAsync(ct);
+        var offsets = await db.OffsetAllocations.AsNoTracking().Where(a => a.SaleInvoiceId != null && invoiceIds.Contains(a.SaleInvoiceId.Value))
+            .Select(a => new { SaleInvoiceId = a.SaleInvoiceId!.Value, Source = "مقاصة " + db.PartyOffsets.Where(o => o.Id == a.PartyOffsetId).Select(o => o.Number).FirstOrDefault(), a.Amount })
+            .ToListAsync(ct);
         var receipts = await db.ReceiptAllocations.AsNoTracking().Where(a => a.SaleInvoiceId != null && invoiceIds.Contains(a.SaleInvoiceId.Value))
             .Select(a => new { SaleInvoiceId = a.SaleInvoiceId!.Value, Source = db.ReceiptVouchers.Where(v => v.Id == a.ReceiptVoucherId).Select(v => v.Number).FirstOrDefault() ?? "", a.Amount })
             .ToListAsync(ct);
-        var ids = opening.Concat(fromReturns).Concat(receipts).Select(a => a.SaleInvoiceId).Distinct().ToList();
+        var ids = opening.Concat(fromReturns).Concat(offsets).Concat(receipts).Select(a => a.SaleInvoiceId).Distinct().ToList();
         var names = await db.SaleInvoices.AsNoTracking().Where(s => ids.Contains(s.Id))
             .Select(s => new { s.Id, s.Number, s.CustomerName }).ToDictionaryAsync(s => s.Id, ct);
         List<ReconcileItemDto> Items(IEnumerable<(int SaleInvoiceId, string Source, decimal Amount)> rows) => rows
             .Select(a => new ReconcileItemDto(a.SaleInvoiceId, names[a.SaleInvoiceId].Number, names[a.SaleInvoiceId].CustomerName, a.Source, a.Amount))
             .OrderBy(i => i.InvoiceNumber).ToList();
-        var creditItems = Items(opening.Concat(fromReturns).Select(a => (a.SaleInvoiceId, a.Source, a.Amount)));
+        var creditItems = Items(opening.Concat(fromReturns).Concat(offsets).Select(a => (a.SaleInvoiceId, a.Source, a.Amount)));
         var collectedItems = Items(receipts.Select(a => (a.SaleInvoiceId, a.Source, a.Amount)));
 
         var invoicesTotal = summary.NetSales + summary.Returns;

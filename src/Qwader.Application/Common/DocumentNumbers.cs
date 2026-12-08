@@ -18,6 +18,7 @@ public static class DocumentNumbers
         DocumentType.StockCount => "SC",
         DocumentType.StockAdjustment => "ADJ",
         DocumentType.PayrollSettlement => "SAL",
+        DocumentType.PartyOffset => "OFS",
         DocumentType.Customer => "C",
         DocumentType.Supplier => "S",
         DocumentType.Product => "P",

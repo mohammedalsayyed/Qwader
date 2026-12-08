@@ -108,6 +108,7 @@ public sealed class CustomerService(
         [CustomerEntryType.Return] = "مرتجع مبيعات",
         [CustomerEntryType.Refund] = "مبلغ مُعاد للعميل",
         [CustomerEntryType.Reversal] = "قيد عكسي",
+        [CustomerEntryType.Offset] = "مقاصة مع حسابه كمورد",
     };
 
     public async Task<PagedResult<CustomerListItemDto>> ListAsync(CustomerListRequest request, CancellationToken ct = default)

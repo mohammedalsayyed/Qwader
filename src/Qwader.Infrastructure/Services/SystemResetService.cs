@@ -83,6 +83,8 @@ public sealed class SystemResetService(
             deleted += await db.ReceiptAllocations.ExecuteDeleteAsync(ct);
             deleted += await db.OpeningCreditAllocations.ExecuteDeleteAsync(ct);
             deleted += await db.ReturnCreditAllocations.ExecuteDeleteAsync(ct);
+            deleted += await db.OffsetAllocations.ExecuteDeleteAsync(ct);
+            deleted += await db.PartyOffsets.ExecuteDeleteAsync(ct);
             deleted += await db.ClosedYears.ExecuteDeleteAsync(ct); // the closed years were of the books just emptied
             deleted += await db.UserNotifications.ExecuteDeleteAsync(ct); // they point at invoices and transfers that are gone
             deleted += await db.PayrollEntries.ExecuteDeleteAsync(ct);
@@ -123,6 +125,7 @@ public sealed class SystemResetService(
                 deleted += await db.Brands.ExecuteDeleteAsync(ct);
                 deleted += await db.Categories.ExecuteDeleteAsync(ct);
                 deleted += await db.CategoryGroups.ExecuteDeleteAsync(ct);
+                await db.Suppliers.ExecuteUpdateAsync(s => s.SetProperty(x => x.CustomerId, (int?)null), ct); // the link points at a customer
                 deleted += await db.Customers.Where(c => !c.IsWalkIn).ExecuteDeleteAsync(ct);
                 deleted += await db.Suppliers.ExecuteDeleteAsync(ct);
                 deleted += await db.FinancialAccounts.ExecuteDeleteAsync(ct);

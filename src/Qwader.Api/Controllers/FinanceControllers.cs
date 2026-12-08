@@ -150,3 +150,32 @@ public sealed class ExpensesController(IVoucherService vouchers) : ControllerBas
     [HttpPut("categories/{id:int}")]
     public Task<ExpenseCategoryDto> UpdateCategory(int id, SaveExpenseCategoryRequest request, CancellationToken ct) => vouchers.SaveCategoryAsync(id, request, ct);
 }
+
+/// <summary>A customer who is also a supplier: the link between the two records, and offsets («مقاصة») between them.</summary>
+[ApiController]
+[Route("api/parties")]
+[HasPermission(Permissions.PartiesOffset, Permissions.CustomersManage, Permissions.SuppliersManage, Permissions.ReportsFinancial)]
+public sealed class PartiesController(IPartyOffsetService parties) : ControllerBase
+{
+    [HttpGet("customer/{customerId:int}")]
+    public Task<PartyLinkDto> ForCustomer(int customerId, CancellationToken ct) => parties.ForCustomerAsync(customerId, ct);
+
+    [HttpGet("supplier/{supplierId:int}")]
+    public Task<PartyLinkDto> ForSupplier(int supplierId, CancellationToken ct) => parties.ForSupplierAsync(supplierId, ct);
+
+    [HttpPost("link")]
+    [HasPermission(Permissions.PartiesOffset)]
+    public Task<PartyLinkDto> Link(LinkPartiesRequest request, CancellationToken ct) => parties.LinkAsync(request, ct);
+
+    [HttpPost("supplier/{supplierId:int}/unlink")]
+    [HasPermission(Permissions.PartiesOffset)]
+    public Task<PartyLinkDto> Unlink(int supplierId, CancellationToken ct) => parties.UnlinkAsync(supplierId, ct);
+
+    [HttpPost("offsets")]
+    [HasPermission(Permissions.PartiesOffset)]
+    public Task<PartyLinkDto> Offset(CreateOffsetRequest request, CancellationToken ct) => parties.CreateOffsetAsync(request, ct);
+
+    [HttpPost("offsets/{id:int}/void")]
+    [HasPermission(Permissions.PartiesOffset)]
+    public Task<PartyLinkDto> VoidOffset(int id, VoidDocumentRequest request, CancellationToken ct) => parties.VoidOffsetAsync(id, request, ct);
+}

@@ -18,6 +18,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/Toast';
 import { AccountChips } from '@/components/finance/FinanceBits';
 import { StatementView } from '@/components/finance/StatementView';
+import { PartyLinkCard } from '@/features/parties/PartyLinkCard';
 import { useConfirm } from '@/components/ui/Confirm';
 import { cn } from '@/lib/cn';
 import { applyServerErrors, blankToNull, errorMessage } from '@/lib/forms';
@@ -203,6 +204,7 @@ export function CustomerDetailPage() {
           <Button variant="outline" onClick={() => setOldBalance(true)}><History className="size-4" /> رصيد سابق (عليه / له)</Button>
         )}
       </div>
+      <PartyLinkCard kind="customer" id={c.id} name={c.name} walkIn={c.isWalkIn} />
       {(c.address || c.notes) && <Card className="px-4"><InfoList items={[c.address && { label: 'العنوان', value: c.address }, c.notes && { label: 'ملاحظات', value: c.notes }]} /></Card>}
 
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'invoices', label: 'الفواتير' }, { value: 'statement', label: 'كشف الحساب' }]} />

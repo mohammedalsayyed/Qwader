@@ -204,3 +204,35 @@ public class ReceiptAllocation
     public int? SaleInvoiceId { get; set; }
     public decimal Amount { get; set; }
 }
+
+/// <summary>
+/// «مقاصة»: a customer who is also a supplier owes the store and is owed by it; the smaller cancels out of both. Their debt as a
+/// customer goes down and what the store owes them as a supplier goes down by the same amount. No money moves, so it is neither
+/// money received nor paid. Cancelled by a reversal, never deleted.
+/// </summary>
+public class PartyOffset : AuditableEntity
+{
+    public string Number { get; set; } = string.Empty;
+    public DateTime Date { get; set; }
+    public int CustomerId { get; set; }
+    public int SupplierId { get; set; }
+    public decimal Amount { get; set; }
+    public string? Notes { get; set; }
+    public VoucherStatus Status { get; set; } = VoucherStatus.Posted;
+    public DateTime? VoidedAt { get; set; }
+    public int? VoidedById { get; set; }
+    public string? VoidReason { get; set; }
+
+    public Customer Customer { get; set; } = null!;
+    public Supplier Supplier { get; set; } = null!;
+}
+
+/// <summary>Which of the customer's debts an offset paid, as a receipt's allocations: null = their opening balance.</summary>
+public class OffsetAllocation
+{
+    public long Id { get; set; }
+    public int PartyOffsetId { get; set; }
+    public int CustomerId { get; set; }
+    public int? SaleInvoiceId { get; set; }
+    public decimal Amount { get; set; }
+}

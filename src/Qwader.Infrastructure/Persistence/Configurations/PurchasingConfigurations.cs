@@ -19,6 +19,9 @@ public sealed class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
         b.HasIndex(s => s.Code).IsUnique();
         b.HasIndex(s => s.NormalizedName);
         b.HasIndex(s => s.Phone);
+        // One customer record per supplier at most (the same person both ways).
+        b.HasIndex(s => s.CustomerId).IsUnique().HasFilter("[CustomerId] IS NOT NULL");
+        b.HasOne<Domain.Sales.Customer>().WithMany().HasForeignKey(s => s.CustomerId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

@@ -279,3 +279,32 @@ export const expensesApi = {
 
 /** Private files (transfer proofs, attachments) need the auth header, so <img> cannot load them directly. */
 export const fetchPrivateFile = (id: string) => apiBlobUrl(`/files/${id}`);
+
+// ------------------------------------------------------------------ a customer who is also a supplier («مقاصة»)
+
+export interface PartyOffset {
+  id: number; number: string; date: string; amount: number; notes: string | null; status: 'Posted' | 'Voided';
+  createdByName: string | null; voidedAt: string | null; voidReason: string | null; voidedByName: string | null;
+}
+export interface PartyCandidate { id: number; code: string; name: string; phone: string | null; balance: number }
+/**
+ * The link between a customer and a supplier who are the same person. customerBalance: their debt to the store (negative = theirs);
+ * supplierBalance: what the store owes them (negative = they owe). net = supplier − customer (positive: the store owes them overall).
+ * offsetMax: what a «مقاصة» can cancel now. candidates: records of the other kind with the same phone or name (not linked yet).
+ */
+export interface PartyLink {
+  customerId: number | null; customerCode: string | null; customerName: string | null; customerBalance: number;
+  supplierId: number | null; supplierCode: string | null; supplierName: string | null; supplierBalance: number;
+  net: number; offsetMax: number; candidates: PartyCandidate[]; offsets: PartyOffset[];
+}
+
+export const partiesApi = {
+  forCustomer: (id: number) => api<PartyLink>(`/parties/customer/${id}`),
+  forSupplier: (id: number) => api<PartyLink>(`/parties/supplier/${id}`),
+  /** Both: link them. One: create the other from it (same name, phone, address) and link. */
+  link: (customerId: number | null, supplierId: number | null) => api<PartyLink>('/parties/link', { method: 'POST', body: { customerId, supplierId } }),
+  unlink: (supplierId: number) => api<PartyLink>(`/parties/supplier/${supplierId}/unlink`, { method: 'POST' }),
+  offset: (input: { idempotencyKey: string; supplierId: number; amount: number; date?: string | null; notes?: string | null }) =>
+    api<PartyLink>('/parties/offsets', { method: 'POST', body: input }),
+  voidOffset: (id: number, reason: string) => api<PartyLink>(`/parties/offsets/${id}/void`, { method: 'POST', body: { reason } }),
+};

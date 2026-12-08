@@ -31,6 +31,8 @@ public enum CustomerEntryType
     Return = 4,
     Refund = 5,
     Reversal = 6,
+    /// <summary>«مقاصة»: their debt is paid by what the store owes them as a supplier. No money moves.</summary>
+    Offset = 7,
 }
 
 /// <summary>Customer sub-ledger. Debit = owes more; Credit = owes less.</summary>

@@ -60,6 +60,8 @@ public interface IAppDbContext
     DbSet<ReceiptAllocation> ReceiptAllocations { get; }
     DbSet<OpeningCreditAllocation> OpeningCreditAllocations { get; }
     DbSet<ReturnCreditAllocation> ReturnCreditAllocations { get; }
+    DbSet<PartyOffset> PartyOffsets { get; }
+    DbSet<OffsetAllocation> OffsetAllocations { get; }
     DbSet<Employee> Employees { get; }
     DbSet<Domain.Notifications.UserNotification> UserNotifications { get; }
     DbSet<PayrollEntry> PayrollEntries { get; }

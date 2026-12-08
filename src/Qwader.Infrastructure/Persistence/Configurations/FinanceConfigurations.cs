@@ -120,6 +120,37 @@ public sealed class ReturnCreditAllocationConfiguration : IEntityTypeConfigurati
     }
 }
 
+public sealed class PartyOffsetConfiguration : IEntityTypeConfiguration<PartyOffset>
+{
+    public void Configure(EntityTypeBuilder<PartyOffset> b)
+    {
+        b.Property(o => o.Number).HasMaxLength(30).IsRequired();
+        b.Property(o => o.Notes).HasMaxLength(500);
+        b.Property(o => o.VoidReason).HasMaxLength(300);
+        b.HasIndex(o => o.Number).IsUnique();
+        b.HasIndex(o => o.Date);
+        b.HasIndex(o => o.CustomerId);
+        b.HasIndex(o => o.SupplierId);
+        b.HasOne(o => o.Customer).WithMany().HasForeignKey(o => o.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(o => o.Supplier).WithMany().HasForeignKey(o => o.SupplierId).OnDelete(DeleteBehavior.Restrict);
+        b.ToTable(t => t.HasCheckConstraint("CK_PartyOffsets_Amount", "[Amount] > 0"));
+    }
+}
+
+public sealed class OffsetAllocationConfiguration : IEntityTypeConfiguration<OffsetAllocation>
+{
+    public void Configure(EntityTypeBuilder<OffsetAllocation> b)
+    {
+        b.HasIndex(a => a.PartyOffsetId);
+        b.HasIndex(a => a.CustomerId);
+        b.HasIndex(a => a.SaleInvoiceId);
+        b.HasOne<PartyOffset>().WithMany().HasForeignKey(a => a.PartyOffsetId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Customer>().WithMany().HasForeignKey(a => a.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<SaleInvoice>().WithMany().HasForeignKey(a => a.SaleInvoiceId).OnDelete(DeleteBehavior.Restrict);
+        b.ToTable(t => t.HasCheckConstraint("CK_OffsetAllocations_Amount", "[Amount] > 0"));
+    }
+}
+
 public sealed class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
 {
     public void Configure(EntityTypeBuilder<Expense> b)

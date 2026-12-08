@@ -69,10 +69,12 @@ public sealed class SupplierReportService(IAppDbContext db, ISupplierService sup
     /// </summary>
     private static Func<SupplierEntryType, decimal> NetByKind(IReadOnlyCollection<Entry> all, DateTime startUtc, DateTime endUtc)
     {
+        // An offset («مقاصة») pays them as a payment does, without money: it counts with the payments.
+        static SupplierEntryType Kind(SupplierEntryType t) => t == SupplierEntryType.Offset ? SupplierEntryType.Payment : t;
         var originals = all.Where(o => o.Type != SupplierEntryType.Reversal)
-            .GroupBy(o => (o.SupplierId, o.SourceType, o.SourceId, IsCredit: o.Credit > 0)).ToDictionary(g => g.Key, g => g.First().Type);
+            .GroupBy(o => (o.SupplierId, o.SourceType, o.SourceId, IsCredit: o.Credit > 0)).ToDictionary(g => g.Key, g => Kind(g.First().Type));
         var net = all.Where(e => e.Date >= startUtc && e.Date < endUtc)
-            .GroupBy(e => e.Type != SupplierEntryType.Reversal ? e.Type
+            .GroupBy(e => e.Type != SupplierEntryType.Reversal ? Kind(e.Type)
                 : originals.TryGetValue((e.SupplierId, e.SourceType, e.SourceId, e.Debit > 0), out var kind) ? kind
                 : e.Debit > 0 ? SupplierEntryType.Purchase : SupplierEntryType.Payment)
             .ToDictionary(g => g.Key, g => g.Sum(e => e.Credit - e.Debit));
@@ -153,6 +155,9 @@ public sealed class SupplierReportService(IAppDbContext db, ISupplierService sup
                 string.Join(" · ", new[] { v.Reference, v.Notes }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } n ? n : null))
             .Concat(rows.Where(i => !i.Voided).SelectMany(i => i.PaidWhenBuying.Select(x =>
                 new SupplierReportPayment(null, i.Id, i.Date, i.Number, "مدفوع عند الشراء", x.Account, x.Amount, false, null))))
+            .Concat(await db.PartyOffsets.AsNoTracking().Where(o => o.SupplierId == supplierId && o.Date >= startUtc && o.Date < endUtc)
+                .Select(o => new SupplierReportPayment(null, null, o.Date, o.Number, "مقاصة مع حسابه كعميل", "—", o.Amount, o.Status == VoucherStatus.Voided, o.Notes))
+                .ToListAsync(ct))
             .OrderBy(p => p.Date).ToList();
 
         return new SupplierReportDto(supplier.Id, supplier.Name, supplier.Code, supplier.Phone, from, statement.To,

@@ -35,6 +35,8 @@ public static class Permissions
     public const string VouchersVoid = "Vouchers.Void";
     public const string ExpensesManage = "Expenses.Manage";
     public const string PayrollManage = "Payroll.Manage";
+    /// <summary>Link a customer and a supplier who are the same person, and offset what each owes the other («مقاصة»).</summary>
+    public const string PartiesOffset = "Parties.Offset";
     public const string AccountsView = "Accounts.View";
     public const string AccountsManage = "Accounts.Manage";
     public const string AccountsViewNumbers = "Accounts.ViewNumbers";
@@ -83,6 +85,7 @@ public static class Permissions
         new(VouchersVoid, "إلغاء السندات", "المالية"),
         new(ExpensesManage, "إدارة المصروفات", "المالية"),
         new(PayrollManage, "الرواتب والسلف والمخالصات", "المالية"),
+        new(PartiesOffset, "ربط العميل بالمورد والمقاصة بينهما", "المالية"),
         new(AccountsView, "عرض الحسابات المالية وأرصدتها", "المالية"),
         new(AccountsManage, "إدارة الحسابات المالية والتحويل بينها", "المالية"),
         new(AccountsViewNumbers, "عرض أرقام الحسابات والمحافظ كاملة", "المالية"),

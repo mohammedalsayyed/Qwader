@@ -24,6 +24,8 @@ export const P = {
   VouchersVoid: 'Vouchers.Void',
   ExpensesManage: 'Expenses.Manage',
   PayrollManage: 'Payroll.Manage',
+  /** Link a customer and a supplier who are the same person, and offset between them («مقاصة»). */
+  PartiesOffset: 'Parties.Offset',
   AccountsView: 'Accounts.View',
   AccountsManage: 'Accounts.Manage',
   AccountsViewNumbers: 'Accounts.ViewNumbers',
