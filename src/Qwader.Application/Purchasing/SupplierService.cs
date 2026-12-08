@@ -83,6 +83,7 @@ public sealed class SupplierService(
         [SupplierEntryType.Return] = "مردود مشتريات",
         [SupplierEntryType.Reversal] = "قيد عكسي",
         [SupplierEntryType.Refund] = "استرداد من المورد",
+        [SupplierEntryType.Offset] = "مقاصة مع حسابه كعميل",
     };
 
     public async Task<PagedResult<SupplierListItemDto>> ListAsync(SupplierListRequest request, CancellationToken ct = default)
@@ -109,7 +110,7 @@ public sealed class SupplierService(
                 (db.PurchaseInvoices.Where(p => p.SupplierId == s.Id && p.Status == PurchaseStatus.Posted).Sum(p => (decimal?)p.Total) ?? 0)
                     - (db.PurchaseReturns.Where(r => r.SupplierId == s.Id).Sum(r => (decimal?)r.Total) ?? 0),
                 // Payments made, minus payments reversed by voiding an invoice (the only source of reversal credits).
-                (db.SupplierLedgerEntries.Where(e => e.SupplierId == s.Id && e.Type == SupplierEntryType.Payment).Sum(e => (decimal?)e.Debit) ?? 0)
+                (db.SupplierLedgerEntries.Where(e => e.SupplierId == s.Id && (e.Type == SupplierEntryType.Payment || e.Type == SupplierEntryType.Offset)).Sum(e => (decimal?)e.Debit) ?? 0)
                     - (db.SupplierLedgerEntries.Where(e => e.SupplierId == s.Id && e.Type == SupplierEntryType.Reversal).Sum(e => (decimal?)e.Credit) ?? 0),
                 s.CreatedAt))
             .FirstOrDefaultAsync(ct) ?? throw new NotFoundException("المورد غير موجود");

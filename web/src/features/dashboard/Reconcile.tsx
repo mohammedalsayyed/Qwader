@@ -39,7 +39,7 @@ export function Reconcile({ from, to, ready, openable, onOpen }: {
           <Step sign="−" label="ديون جديدة" hint="لسا ما اندفعت" value={m(r.newDebt)} onClick={open({ sheet: 'debt' })} />
         )}
         {!!r?.fromCredit && (
-          <Expand sign="−" label="مسدود من رصيد الزبون" hint="رصيد سابق أو مرتجع على الحساب — مش مصاري" value={m(r.fromCredit)} items={r.creditItems} />
+          <Expand sign="−" label="مسدود من رصيد الزبون" hint="رصيد سابق، مرتجع على الحساب، أو مقاصة — مش مصاري" value={m(r.fromCredit)} items={r.creditItems} />
         )}
         {!!r?.collectedLater && (
           <Expand sign="−" label="مسدود بسند قبض بعد البيع" hint="مصاريه محسوبة في «تحصيل ديون» يوم دفعه" value={m(r.collectedLater)} items={r.collectedItems} />

@@ -70,6 +70,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
     public DbSet<ReceiptAllocation> ReceiptAllocations => Set<ReceiptAllocation>();
     public DbSet<OpeningCreditAllocation> OpeningCreditAllocations => Set<OpeningCreditAllocation>();
     public DbSet<ReturnCreditAllocation> ReturnCreditAllocations => Set<ReturnCreditAllocation>();
+    public DbSet<PartyOffset> PartyOffsets => Set<PartyOffset>();
+    public DbSet<OffsetAllocation> OffsetAllocations => Set<OffsetAllocation>();
     public DbSet<Domain.Payroll.Employee> Employees => Set<Domain.Payroll.Employee>();
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
     public DbSet<Domain.Payroll.PayrollEntry> PayrollEntries => Set<Domain.Payroll.PayrollEntry>();

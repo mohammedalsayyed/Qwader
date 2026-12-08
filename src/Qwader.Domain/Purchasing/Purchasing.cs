@@ -17,6 +17,8 @@ public class Supplier : AuditableEntity
     /// <summary>Cached amount the store owes the supplier (Σ credit − Σ debit of the ledger).</summary>
     public decimal Balance { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>The same person as a customer of the store (they buy from us and sell to us): both records stay, linked.</summary>
+    public int? CustomerId { get; set; }
 }
 
 public enum PurchaseStatus
@@ -144,6 +146,8 @@ public enum SupplierEntryType
     Return = 4,
     Reversal = 5,
     Refund = 6,
+    /// <summary>«مقاصة»: what they owe us as a customer cancels what we owe them. No money moves.</summary>
+    Offset = 7,
 }
 
 /// <summary>Supplier sub-ledger. Credit = we owe more; Debit = we owe less.</summary>

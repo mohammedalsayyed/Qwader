@@ -17,6 +17,7 @@ import { Badge, Card, EmptyState, ErrorState, FilterChips, PageHeader, Paginatio
 import { InfoList, Stat, Tabs } from '@/components/ui/Layout';
 import { Sheet } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/Toast';
+import { PartyLinkCard } from '@/features/parties/PartyLinkCard';
 import { StatementView } from '@/components/finance/StatementView';
 import { useConfirm } from '@/components/ui/Confirm';
 import { cn } from '@/lib/cn';
@@ -242,6 +243,7 @@ export function SupplierDetailPage() {
         <Button block variant="outline" onClick={() => setOldBalance(true)}><History className="size-4" /> رصيد سابق (علينا له / لنا عنده)</Button>
       )}
 
+      <PartyLinkCard kind="supplier" id={s.id} name={s.name} />
       {(s.address || s.notes) && (
         <Card className="px-4"><InfoList items={[s.address && { label: 'العنوان', value: s.address }, s.notes && { label: 'ملاحظات', value: s.notes }]} /></Card>
       )}

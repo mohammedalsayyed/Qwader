@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<ISalesMoneyDetails, SalesMoneyDetails>();
         services.AddScoped<Finance.IAccountService, Finance.AccountService>();
         services.AddScoped<Finance.IVoucherService, Finance.VoucherService>();
+        services.AddScoped<Finance.IPartyOffsetService, Finance.PartyOffsetService>();
         services.AddScoped<Finance.ITransferService, Finance.TransferService>();
         services.AddScoped<Reports.IReportService, Reports.ReportService>();
         services.AddScoped<Reports.IBalanceSheetService, Reports.BalanceSheetService>();

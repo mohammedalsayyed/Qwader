@@ -863,6 +863,7 @@ public sealed class SaleService(
         await db.ReceiptAllocations.Where(a => a.SaleInvoiceId == id).ExecuteDeleteAsync(ct);
         await db.OpeningCreditAllocations.Where(a => a.SaleInvoiceId == id).ExecuteDeleteAsync(ct);
         await db.ReturnCreditAllocations.Where(a => a.SaleInvoiceId == id).ExecuteDeleteAsync(ct);
+        await db.OffsetAllocations.Where(a => a.SaleInvoiceId == id).ExecuteDeleteAsync(ct);
         invoice.CollectedAmount = 0;
         invoice.VoidedAt = now;
         invoice.VoidedById = currentUser.UserId;

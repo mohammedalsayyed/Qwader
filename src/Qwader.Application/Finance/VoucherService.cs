@@ -197,8 +197,9 @@ public sealed class VoucherService(
             .Where(x => x.Open > 0.004m).OrderBy(x => x.Date).ThenBy(x => x.Id).ToListAsync(ct);
         var openingDebt = await db.CustomerLedgerEntries.Where(e => e.CustomerId == customerId && e.Type == CustomerEntryType.Opening)
             .SumAsync(e => (decimal?)(e.Debit - e.Credit), ct) ?? 0;
-        var openingPaid = await db.ReceiptAllocations.Where(a => a.CustomerId == customerId && a.SaleInvoiceId == null)
-            .SumAsync(a => (decimal?)a.Amount, ct) ?? 0;
+        var openingPaid = (await db.ReceiptAllocations.Where(a => a.CustomerId == customerId && a.SaleInvoiceId == null)
+            .SumAsync(a => (decimal?)a.Amount, ct) ?? 0)
+            + (await db.OffsetAllocations.Where(a => a.CustomerId == customerId && a.SaleInvoiceId == null).SumAsync(a => (decimal?)a.Amount, ct) ?? 0);
 
         var left = voucher.Amount;
         var allocations = new List<ReceiptAllocation>();
@@ -256,6 +257,17 @@ public sealed class VoucherService(
             left -= amount;
         }
 
+        // An offset («مقاصة») whose invoice was voided since: what it no longer pays is their credit, as a receipt's.
+        if (left > 0.004m)
+            foreach (var o in await FreeOffsetsAsync(customerId, ct))
+            {
+                var amount = Math.Min(left, o.Free);
+                if (amount <= 0.004m) break;
+                db.OffsetAllocations.Add(new OffsetAllocation { PartyOffsetId = o.Id, CustomerId = customerId, SaleInvoiceId = saleInvoiceId, Amount = amount });
+                applied += amount;
+                left -= amount;
+            }
+
         // Then what their returns left over (returned more than was owed on the invoice), oldest first.
         if (left > 0.004m)
             foreach (var source in await ReturnCreditsAsync(customerId, ct))
@@ -280,8 +292,16 @@ public sealed class VoucherService(
                 && (v.Purpose == ReceiptPurpose.DebtCollection || v.Purpose == ReceiptPurpose.CustomerDeposit))
             .SumAsync(v => (decimal?)(v.Amount - (db.ReceiptAllocations.Where(a => a.ReceiptVoucherId == v.Id).Sum(a => (decimal?)a.Amount) ?? 0)), ct) ?? 0;
         var returns = (await ReturnCreditsAsync(customerId, ct)).Sum(s => s.Free);
-        return Math.Max(0, openingCredit - openingUsed) + Math.Max(0, receipts) + returns;
+        var offsets = (await FreeOffsetsAsync(customerId, ct)).Sum(o => o.Free);
+        return Math.Max(0, openingCredit - openingUsed) + Math.Max(0, receipts) + returns + offsets;
     }
+
+    /// <summary>The customer's offsets («مقاصة») not paying anything in full (their invoice was voided since), oldest first.</summary>
+    private async Task<List<(int Id, decimal Free)>> FreeOffsetsAsync(int customerId, CancellationToken ct) =>
+        (await db.PartyOffsets.Where(o => o.CustomerId == customerId && o.Status == VoucherStatus.Posted)
+            .Select(o => new { o.Id, o.Date, Free = o.Amount - (db.OffsetAllocations.Where(a => a.PartyOffsetId == o.Id).Sum(a => (decimal?)a.Amount) ?? 0) })
+            .Where(o => o.Free > 0.004m).OrderBy(o => o.Date).ThenBy(o => o.Id).ToListAsync(ct))
+        .Select(o => (o.Id, o.Free)).ToList();
 
     /// <summary>
     /// The customer's invoices whose returns «على الحساب» left them credit not yet used, oldest first: returned − (total − paid −

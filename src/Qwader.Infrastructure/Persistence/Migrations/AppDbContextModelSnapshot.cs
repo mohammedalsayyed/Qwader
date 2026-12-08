@@ -1061,6 +1061,41 @@ namespace Qwader.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Qwader.Domain.Finance.OffsetAllocation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PartyOffsetId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SaleInvoiceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("PartyOffsetId");
+
+                    b.HasIndex("SaleInvoiceId");
+
+                    b.ToTable("OffsetAllocations", t =>
+                        {
+                            t.HasCheckConstraint("CK_OffsetAllocations_Amount", "[Amount] > 0");
+                        });
+                });
+
             modelBuilder.Entity("Qwader.Domain.Finance.OpeningCreditAllocation", b =>
                 {
                     b.Property<long>("Id")
@@ -1088,6 +1123,78 @@ namespace Qwader.Infrastructure.Persistence.Migrations
                     b.ToTable("OpeningCreditAllocations", t =>
                         {
                             t.HasCheckConstraint("CK_OpeningCreditAllocations_Amount", "[Amount] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Qwader.Domain.Finance.PartyOffset", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("UpdatedById")
+                        .HasColumnType("int");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("VoidedById")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("Date");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("SupplierId");
+
+                    b.ToTable("PartyOffsets", t =>
+                        {
+                            t.HasCheckConstraint("CK_PartyOffsets_Amount", "[Amount] > 0");
                         });
                 });
 
@@ -2405,6 +2512,9 @@ namespace Qwader.Infrastructure.Persistence.Migrations
                     b.Property<int?>("CreatedById")
                         .HasColumnType("int");
 
+                    b.Property<int?>("CustomerId")
+                        .HasColumnType("int");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
@@ -2436,6 +2546,10 @@ namespace Qwader.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("CustomerId")
+                        .IsUnique()
+                        .HasFilter("[CustomerId] IS NOT NULL");
 
                     b.HasIndex("NormalizedName");
 
@@ -3194,6 +3308,26 @@ namespace Qwader.Infrastructure.Persistence.Migrations
                     b.Navigation("FinancialAccount");
                 });
 
+            modelBuilder.Entity("Qwader.Domain.Finance.OffsetAllocation", b =>
+                {
+                    b.HasOne("Qwader.Domain.Sales.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Qwader.Domain.Finance.PartyOffset", null)
+                        .WithMany()
+                        .HasForeignKey("PartyOffsetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Qwader.Domain.Sales.SaleInvoice", null)
+                        .WithMany()
+                        .HasForeignKey("SaleInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Qwader.Domain.Finance.OpeningCreditAllocation", b =>
                 {
                     b.HasOne("Qwader.Domain.Sales.Customer", null)
@@ -3207,6 +3341,25 @@ namespace Qwader.Infrastructure.Persistence.Migrations
                         .HasForeignKey("SaleInvoiceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Qwader.Domain.Finance.PartyOffset", b =>
+                {
+                    b.HasOne("Qwader.Domain.Sales.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Qwader.Domain.Purchasing.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("Supplier");
                 });
 
             modelBuilder.Entity("Qwader.Domain.Finance.PaymentVoucher", b =>
@@ -3600,6 +3753,14 @@ namespace Qwader.Infrastructure.Persistence.Migrations
                     b.Navigation("PurchaseInvoiceLine");
 
                     b.Navigation("PurchaseReturn");
+                });
+
+            modelBuilder.Entity("Qwader.Domain.Purchasing.Supplier", b =>
+                {
+                    b.HasOne("Qwader.Domain.Sales.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Qwader.Domain.Purchasing.SupplierLedgerEntry", b =>

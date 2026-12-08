@@ -26,6 +26,7 @@ import { parseNumber } from '@/lib/numbers';
 import { useLookups, useStoreSettings } from '@/lib/queries';
 import { amountInWords } from '@/lib/tafqeet';
 import { OwnerChips } from './OwnerExpensesPage';
+import { OffsetSheet, usePartyLink } from '@/features/parties/PartyLinkCard';
 
 type Kind = 'receipt' | 'payment';
 const KIND = {
@@ -96,6 +97,7 @@ export function NewVoucherPage({ kind }: { kind: Kind }) {
   const meta = KIND[kind];
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const { can } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
   const queryClient = useQueryClient();
@@ -274,6 +276,9 @@ export function NewVoucherPage({ kind }: { kind: Kind }) {
             {partyBalance > 0 && !supplierAdvance && <button type="button" className="ms-2 font-semibold text-brand-700 underline" onClick={() => setAmount(String(partyBalance))}>المبلغ كاملًا</button>}
           </p>
         )}
+        {kind === 'payment' && purpose === 'party' && supplier && can(P.PartiesOffset) && (
+          <OffsetSuggestion supplierId={supplier.id} onDone={async () => setSupplier(await suppliersApi.get(supplier.id))} />
+        )}
         {kind === 'payment' && purpose === 'party' && supplier && (
           <label className="flex items-start gap-2 rounded-xl border border-line p-3 text-sm">
             <input type="checkbox" className="mt-1 size-4" checked={advance} onChange={(e) => setAdvance(e.target.checked)} />
@@ -448,6 +453,23 @@ function NewCustomerInline({ onCreated }: { onCreated: (c: CustomerListItem) => 
           <UserPlus className="size-4" /> حفظ العميل واختياره
         </Button>
       )}
+    </div>
+  );
+}
+
+/**
+ * Paying a supplier who is also a customer and owes the store: «عليه X كعميل — بدك تعمل مقاصة؟». The offset cancels the smaller of the
+ * two without money; what is left owed to the supplier is then paid as usual.
+ */
+function OffsetSuggestion({ supplierId, onDone }: { supplierId: number; onDone: () => void }) {
+  const link = usePartyLink('supplier', supplierId).data;
+  const [open, setOpen] = useState(false);
+  if (!link || link.customerId == null || link.offsetMax <= 0.004) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
+      <span>«{link.customerName}» <b>عليه {formatMoney(link.customerBalance)} كعميل</b>. بدك تعمل مقاصة ({formatMoney(link.offsetMax)}) قبل الدفع؟</span>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>مقاصة</Button>
+      {open && <OffsetSheet link={link} onClose={() => setOpen(false)} onDone={onDone} />}
     </div>
   );
 }
