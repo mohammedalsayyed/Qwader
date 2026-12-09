@@ -8,6 +8,7 @@ import { YearClosingHelp } from './YearClosingHelp';
 const TABS = [
   { id: 'stock', label: 'المخزون والتكلفة' },
   { id: 'sales', label: 'المبيعات والمرتجعات' },
+  { id: 'quotes', label: 'عروض الأسعار' },
   { id: 'balance', label: 'الميزانية العمومية' },
   { id: 'year', label: 'إقفال السنة' },
 ] as const;
@@ -33,6 +34,7 @@ export function HelpPage() {
       <div role="tabpanel" id="help-panel" aria-labelledby={`help-tab-${tab}`} className="space-y-4">
         {tab === 'stock' && <StockHelp />}
         {tab === 'sales' && <SalesHelp />}
+        {tab === 'quotes' && <QuotationsHelp />}
         {tab === 'balance' && <BalanceSheetHelp />}
         {tab === 'year' && <YearClosingHelp />}
       </div>
@@ -300,6 +302,15 @@ function SalesHelp() {
         </ul>
       </Section>
 
+
+    </>
+  );
+}
+
+/** «عروض الأسعار»: making a quote, printing it, its statuses, the reservation, converting and voiding. */
+function QuotationsHelp() {
+  return (
+    <>
       <Section title="عروض الأسعار">
         <p className="rounded-xl bg-brand-50 p-3">
           <b>عرض السعر</b> = ورقة للزبون فيها البضاعة وأسعارها، <b>ليس فاتورة</b>: <b>لا يُخصم من المخزون، لا تدخل فلوس، لا دين، ولا يظهر في المبيعات أو الأرباح أو التقارير</b>.
@@ -357,7 +368,6 @@ function SalesHelp() {
           <li>كل عرض وتحويل وإلغاء يُسجَّل في سجل التدقيق (فلتر «عروض الأسعار»).</li>
         </ul>
       </Section>
-
     </>
   );
 }
