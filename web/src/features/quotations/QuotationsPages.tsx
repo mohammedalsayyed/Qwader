@@ -7,7 +7,7 @@ import type { Settings } from '@/api/endpoints';
 import { useAuth } from '@/auth/AuthProvider';
 import { P } from '@/auth/permissions';
 import { Button } from '@/components/ui/Button';
-import { Field, TextArea } from '@/components/ui/Field';
+import { Checkbox, Field, TextArea } from '@/components/ui/Field';
 import { Badge, Card, EmptyState, ErrorState, FilterChips, PageHeader, Pagination, SearchInput, Spinner } from '@/components/ui/Feedback';
 import { InfoList } from '@/components/ui/Layout';
 import { Sheet } from '@/components/ui/Sheet';
@@ -98,13 +98,16 @@ export function QuotationDetailPage() {
   const settings = useStoreSettings();
   const [voiding, setVoiding] = useState(false);
   const [converting, setConverting] = useState(false);
+  // «خيارات الطباعة» before printing: whether «صالح حتى» shows on the page.
+  const [printOptions, setPrintOptions] = useState(false);
+  const [showValidity, setShowValidity] = useState(true);
   const query = useQuery({ queryKey: ['quotation', id], queryFn: () => quotationsApi.get(id) });
 
   // «طباعة» from the till opens this page with ?print=1.
   useEffect(() => {
     if (params.get('print') === '1' && query.data && settings.data) {
       setParams({}, { replace: true });
-      setTimeout(() => window.print(), 300);
+      setPrintOptions(true);
     }
   }, [params, query.data, settings.data, setParams]);
 
@@ -139,7 +142,7 @@ export function QuotationDetailPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => window.print()}><Printer className="size-4" /> طباعة</Button>
+          <Button variant="outline" onClick={() => setPrintOptions(true)}><Printer className="size-4" /> طباعة</Button>
           <Button variant="outline" onClick={() => void share()}><Share2 className="size-4" /> مشاركة</Button>
           {open && can(P.SalesCreate) && <Button onClick={() => setConverting(true)}><Receipt className="size-4" /> حوّله لفاتورة</Button>}
           {open && q.canVoid && <Button variant="outline" onClick={() => setVoiding(true)}><Ban className="size-4 text-danger" /> إلغاء العرض</Button>}
@@ -207,7 +210,16 @@ export function QuotationDetailPage() {
         </Card>
       </div>
 
-      <PrintableQuotation q={q} store={settings.data} />
+      <PrintableQuotation q={q} store={settings.data} showValidity={showValidity} />
+
+      {printOptions && (
+        <Sheet open onClose={() => setPrintOptions(false)} title="خيارات الطباعة"
+          footer={<Button block size="lg" onClick={() => { setPrintOptions(false); setTimeout(() => window.print(), 300); }}>
+            <Printer className="size-5" /> طباعة</Button>}>
+          <Checkbox checked={showValidity} onChange={setShowValidity} label={`إظهار «صالح حتى ${formatDate(q.validUntil)}» على العرض`} />
+          <p className="text-xs leading-5 text-muted">بدونها لا يظهر تاريخ الصلاحية على الورقة، وتبقى جملة «هذا عرض سعر وليس فاتورة». الصلاحية نفسها لا تتغير.</p>
+        </Sheet>
+      )}
 
       {voiding && <VoidQuotationSheet q={q} onClose={() => setVoiding(false)} onDone={(x) => {
         queryClient.setQueryData(['quotation', id], x);
@@ -268,7 +280,7 @@ function VoidQuotationSheet({ q, onClose, onDone }: { q: Quotation; onClose: () 
 }
 
 /** The A4 page handed to the customer: the store, who it is for, the goods and prices, «صالح حتى», and that it is not an invoice. */
-function PrintableQuotation({ q, store }: { q: Quotation; store?: Settings }) {
+function PrintableQuotation({ q, store, showValidity }: { q: Quotation; store?: Settings; showValidity: boolean }) {
   return (
     <article className="hidden text-[13px] text-black print:block">
       <header className="flex items-start justify-between border-b-2 border-black pb-3">
@@ -284,7 +296,7 @@ function PrintableQuotation({ q, store }: { q: Quotation; store?: Settings }) {
           <p className="text-2xl font-bold">عرض سعر</p>
           <p className="ltr">{q.number}</p>
           <p>التاريخ: {formatDate(q.date)}</p>
-          <p className="font-bold">صالح حتى: {formatDate(q.validUntil)}</p>
+          {showValidity && <p className="font-bold">صالح حتى: {formatDate(q.validUntil)}</p>}
           {q.state === 'voided' && <p className="font-bold">ملغى</p>}
         </div>
       </header>
@@ -323,7 +335,7 @@ function PrintableQuotation({ q, store }: { q: Quotation; store?: Settings }) {
       {q.notes && <p className="mt-3"><b>ملاحظات:</b> {q.notes}</p>}
       <section className="mt-4 break-inside-avoid rounded-lg border-2 border-black p-3 text-[14px] leading-7">
         <p className="font-bold">هذا عرض سعر وليس فاتورة.</p>
-        <p>الأسعار سارية حتى {formatDate(q.validUntil)}، والكميات حسب المتوفر عند الشراء.</p>
+        <p>{showValidity && `الأسعار سارية حتى ${formatDate(q.validUntil)}، و`}الكميات حسب المتوفر عند الشراء.</p>
       </section>
       {store?.invoiceFooter && <p className="mt-8 text-center">{store.invoiceFooter}</p>}
       <p className="mt-2 text-center text-[11px] text-gray-500">الموظف: {q.salespersonName}</p>
