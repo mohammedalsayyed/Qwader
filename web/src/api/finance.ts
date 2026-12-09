@@ -286,7 +286,7 @@ export interface PartyOffset {
   id: number; number: string; date: string; amount: number; notes: string | null; status: 'Posted' | 'Voided';
   createdByName: string | null; voidedAt: string | null; voidReason: string | null; voidedByName: string | null;
 }
-export interface PartyCandidate { id: number; code: string; name: string; phone: string | null; balance: number }
+export interface PartyCandidate { id: number; code: string; name: string; phone: string | null; balance: number; linked: boolean }
 /**
  * The link between a customer and a supplier who are the same person. customerBalance: their debt to the store (negative = theirs);
  * supplierBalance: what the store owes them (negative = they owe). net = supplier − customer (positive: the store owes them overall).
@@ -301,6 +301,8 @@ export interface PartyLink {
 export const partiesApi = {
   forCustomer: (id: number) => api<PartyLink>(`/parties/customer/${id}`),
   forSupplier: (id: number) => api<PartyLink>(`/parties/supplier/${id}`),
+  /** While adding a supplier (of customers) or a customer (of suppliers): the same person on the other side? */
+  matches: (of: 'customers' | 'suppliers', name: string, phone: string) => api<PartyCandidate[]>('/parties/matches', { query: { of, name, phone } }),
   /** Both: link them. One: create the other from it (same name, phone, address) and link. */
   link: (customerId: number | null, supplierId: number | null) => api<PartyLink>('/parties/link', { method: 'POST', body: { customerId, supplierId } }),
   unlink: (supplierId: number) => api<PartyLink>(`/parties/supplier/${supplierId}/unlink`, { method: 'POST' }),

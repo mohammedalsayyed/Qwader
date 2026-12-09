@@ -156,6 +156,8 @@ export interface SupplierListItem {
   phone: string | null;
   balance: number;
   isActive: boolean;
+  /** Linked to a customer record: the same person buys from the store too. */
+  isCustomer?: boolean;
 }
 
 export interface Supplier extends SupplierListItem {
@@ -168,6 +170,8 @@ export interface Supplier extends SupplierListItem {
 
 export interface SaveSupplierInput {
   name: string;
+  /** On creation: the customer this supplier is (the same person), linked at once. */
+  linkCustomerId?: number | null;
   phone?: string | null;
   address?: string | null;
   notes?: string | null;

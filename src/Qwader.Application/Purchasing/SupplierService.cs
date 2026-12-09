@@ -12,11 +12,13 @@ public sealed record SupplierDto(
     int Id, string Code, string Name, string? Phone, string? Address, string? Notes, decimal Balance, bool IsActive,
     decimal TotalPurchases, decimal TotalPayments, DateTime CreatedAt);
 
-public sealed record SupplierListItemDto(int Id, string Code, string Name, string? Phone, decimal Balance, bool IsActive);
+/// <param name="IsCustomer">Linked to a customer record: the same person buys from the store too («عميل كمان»).</param>
+public sealed record SupplierListItemDto(int Id, string Code, string Name, string? Phone, decimal Balance, bool IsActive, bool IsCustomer = false);
 
 /// <param name="OpeningIsAdvance">The opening balance is money the store paid the supplier ahead (goods not arrived yet): theirs to deliver, not ours to pay.</param>
+/// <param name="LinkCustomerId">On creation: the customer this supplier is (the same person), linked at once. Needs «ربط العميل بالمورد».</param>
 public sealed record SaveSupplierRequest(string Name, string? Phone, string? Address, string? Notes, bool IsActive = true, decimal OpeningBalance = 0,
-    bool OpeningIsAdvance = false);
+    bool OpeningIsAdvance = false, int? LinkCustomerId = null);
 
 /// <summary>
 /// An old balance from before the system, added to an existing supplier: owed to them («علينا له», OwedToSupplier = true) or
@@ -73,7 +75,8 @@ public sealed class SupplierService(
     IDocumentNumberGenerator numbers,
     ISupplierLedger ledger,
     IClock clock,
-    IAuditService audit) : ISupplierService
+    IAuditService audit,
+    ICurrentUser currentUser) : ISupplierService
 {
     public static readonly IReadOnlyDictionary<SupplierEntryType, string> EntryNames = new Dictionary<SupplierEntryType, string>
     {
@@ -99,7 +102,7 @@ public sealed class SupplierService(
         }
 
         return await query.OrderByDescending(s => s.IsActive).ThenBy(s => s.Name)
-            .Select(s => new SupplierListItemDto(s.Id, s.Code, s.Name, s.Phone, s.Balance, s.IsActive))
+            .Select(s => new SupplierListItemDto(s.Id, s.Code, s.Name, s.Phone, s.Balance, s.IsActive, s.CustomerId != null))
             .ToPagedAsync(request, ct);
     }
 
@@ -121,6 +124,18 @@ public sealed class SupplierService(
         var supplier = new Supplier { Code = await numbers.NextAsync(DocumentType.Supplier, ct) };
         Apply(supplier, request);
         await EnsureUniqueNameAsync(supplier, ct);
+        // «هو نفسه العميل …»: linked in the same step.
+        if (request.LinkCustomerId is { } customerId)
+        {
+            if (!currentUser.HasPermission(Domain.Identity.Permissions.PartiesOffset))
+                throw new ForbiddenException("ربط المورد بعميل يحتاج صلاحية «ربط العميل بالمورد والمقاصة بينهما»");
+            await db.LockRowAsync("Customers", customerId, ct);
+            var customer = await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == customerId, ct)
+                ?? throw new ValidationFailedException("linkCustomerId", "العميل غير موجود");
+            if (customer.IsWalkIn) throw new BusinessRuleException("«زبون نقدي» لا يُربط بمورد");
+            if (await db.Suppliers.AnyAsync(s => s.CustomerId == customerId, ct)) throw new BusinessRuleException($"«{customer.Name}» مربوط بمورد من قبل");
+            supplier.CustomerId = customerId;
+        }
         db.Suppliers.Add(supplier);
         await db.SaveChangesAsync(ct);
 
@@ -130,6 +145,8 @@ public sealed class SupplierService(
                 new LedgerSource("Supplier", supplier.Id, supplier.Code,
                     request.OpeningIsAdvance ? "دفعة مقدمة للمورد قبل استخدام النظام (لحين وصول البضاعة)" : "رصيد افتتاحي مستحق للمورد"), clock.UtcNow, ct);
 
+        if (supplier.CustomerId is { } linked)
+            audit.Log("Party.Link", "Supplier", supplier.Id.ToString(), null, new { CustomerId = linked, Supplier = supplier.Code, SupplierName = supplier.Name, Created = "Supplier" });
         audit.Log("Supplier.Create", "Supplier", supplier.Id.ToString(), null, request);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

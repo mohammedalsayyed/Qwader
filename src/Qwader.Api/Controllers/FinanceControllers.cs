@@ -160,6 +160,11 @@ public sealed class PartiesController(IPartyOffsetService parties) : ControllerB
     [HttpGet("customer/{customerId:int}")]
     public Task<PartyLinkDto> ForCustomer(int customerId, CancellationToken ct) => parties.ForCustomerAsync(customerId, ct);
 
+    /// <summary>While adding a supplier (of=customers) or a customer (of=suppliers): the same person on the other side?</summary>
+    [HttpGet("matches")]
+    public Task<IReadOnlyList<PartyCandidateDto>> Matches([FromQuery] string of, [FromQuery] string? name, [FromQuery] string? phone, CancellationToken ct) =>
+        parties.MatchesAsync(of == "customers", name, phone, ct);
+
     [HttpGet("supplier/{supplierId:int}")]
     public Task<PartyLinkDto> ForSupplier(int supplierId, CancellationToken ct) => parties.ForSupplierAsync(supplierId, ct);
 

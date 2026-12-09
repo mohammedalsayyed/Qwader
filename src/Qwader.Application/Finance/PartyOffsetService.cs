@@ -14,8 +14,8 @@ namespace Qwader.Application.Finance;
 public sealed record PartyOffsetDto(int Id, string Number, DateTime Date, decimal Amount, string? Notes, VoucherStatus Status,
     string? CreatedByName, DateTime? VoidedAt, string? VoidReason, string? VoidedByName);
 
-/// <summary>A record of the other kind that may be the same person (same phone or same name), not linked to anyone yet.</summary>
-public sealed record PartyCandidateDto(int Id, string Code, string Name, string? Phone, decimal Balance);
+/// <summary>A record of the other kind that may be the same person (same phone or same name). Linked: already linked to someone.</summary>
+public sealed record PartyCandidateDto(int Id, string Code, string Name, string? Phone, decimal Balance, bool Linked = false);
 
 /// <summary>
 /// A customer and a supplier who are the same person. Balances in their own direction: the customer's debt to the store
@@ -45,6 +45,11 @@ public sealed class CreateOffsetRequestValidator : AbstractValidator<CreateOffse
 public interface IPartyOffsetService
 {
     Task<PartyLinkDto> ForCustomerAsync(int customerId, CancellationToken ct = default);
+    /// <summary>
+    /// While adding a supplier (of = customers) or a customer (of = suppliers): records of the other kind that may be the same person —
+    /// the same phone, or a name that is or contains what was typed. At most 3, same phone first.
+    /// </summary>
+    Task<IReadOnlyList<PartyCandidateDto>> MatchesAsync(bool ofCustomers, string? name, string? phone, CancellationToken ct = default);
     Task<PartyLinkDto> ForSupplierAsync(int supplierId, CancellationToken ct = default);
     Task<PartyLinkDto> LinkAsync(LinkPartiesRequest request, CancellationToken ct = default);
     Task<PartyLinkDto> UnlinkAsync(int supplierId, CancellationToken ct = default);
@@ -76,7 +81,7 @@ public sealed class PartyOffsetService(
         // Not linked yet: suppliers who may be the same person.
         var candidates = customer.IsWalkIn ? [] : await db.Suppliers.AsNoTracking()
             .Where(s => s.CustomerId == null && ((customer.Phone != null && s.Phone == customer.Phone) || s.NormalizedName == customer.NormalizedName))
-            .OrderBy(s => s.Name).Take(5).Select(s => new PartyCandidateDto(s.Id, s.Code, s.Name, s.Phone, s.Balance)).ToListAsync(ct);
+            .OrderBy(s => s.Name).Take(5).Select(s => new PartyCandidateDto(s.Id, s.Code, s.Name, s.Phone, s.Balance, false)).ToListAsync(ct);
         return new PartyLinkDto(customer.Id, customer.Code, customer.Name, customer.Balance, null, null, null, 0, -customer.Balance, 0, candidates, []);
     }
 
@@ -89,8 +94,30 @@ public sealed class PartyOffsetService(
         var linked = db.Suppliers.Where(s => s.CustomerId != null).Select(s => s.CustomerId);
         var candidates = await db.Customers.AsNoTracking()
             .Where(c => !c.IsWalkIn && !linked.Contains(c.Id) && ((supplier.Phone != null && c.Phone == supplier.Phone) || c.NormalizedName == supplier.NormalizedName))
-            .OrderBy(c => c.Name).Take(5).Select(c => new PartyCandidateDto(c.Id, c.Code, c.Name, c.Phone, c.Balance)).ToListAsync(ct);
+            .OrderBy(c => c.Name).Take(5).Select(c => new PartyCandidateDto(c.Id, c.Code, c.Name, c.Phone, c.Balance, false)).ToListAsync(ct);
         return new PartyLinkDto(null, null, null, 0, supplier.Id, supplier.Code, supplier.Name, supplier.Balance, supplier.Balance, 0, candidates, []);
+    }
+
+    public async Task<IReadOnlyList<PartyCandidateDto>> MatchesAsync(bool ofCustomers, string? name, string? phone, CancellationToken ct = default)
+    {
+        var normalizedPhone = PhoneNumbers.Normalize(phone);
+        var normalizedName = string.IsNullOrWhiteSpace(name) ? null : ArabicText.Normalize(name);
+        if (normalizedPhone is { Length: < 7 }) normalizedPhone = null; // a few digits typed so far match too much
+        if (normalizedName is { Length: < 3 }) normalizedName = null;
+        if (normalizedPhone is null && normalizedName is null) return [];
+
+        if (ofCustomers)
+        {
+            var linked = db.Suppliers.Where(s => s.CustomerId != null).Select(s => s.CustomerId);
+            return (await db.Customers.AsNoTracking()
+                .Where(c => !c.IsWalkIn && ((normalizedPhone != null && c.Phone == normalizedPhone) || (normalizedName != null && c.NormalizedName.Contains(normalizedName))))
+                .OrderByDescending(c => normalizedPhone != null && c.Phone == normalizedPhone).ThenByDescending(c => c.NormalizedName == normalizedName).ThenBy(c => c.Name).Take(3)
+                .Select(c => new PartyCandidateDto(c.Id, c.Code, c.Name, c.Phone, c.Balance, linked.Contains(c.Id))).ToListAsync(ct));
+        }
+        return await db.Suppliers.AsNoTracking()
+            .Where(s => (normalizedPhone != null && s.Phone == normalizedPhone) || (normalizedName != null && s.NormalizedName.Contains(normalizedName)))
+            .OrderByDescending(s => normalizedPhone != null && s.Phone == normalizedPhone).ThenByDescending(s => s.NormalizedName == normalizedName).ThenBy(s => s.Name).Take(3)
+            .Select(s => new PartyCandidateDto(s.Id, s.Code, s.Name, s.Phone, s.Balance, s.CustomerId != null)).ToListAsync(ct);
     }
 
     private async Task<PartyLinkDto> BuildAsync(Customer customer, Supplier supplier, CancellationToken ct)
