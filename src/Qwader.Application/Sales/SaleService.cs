@@ -356,6 +356,43 @@ public sealed class SaleService(
             if (posting.BalanceAfter < 0)
                 review.Add($"«{line.ProductName}»: بيعت {line.Quantity:0.###}{(line.UnitName is null ? "" : " " + line.UnitName)} والمخزون لم يكفِ (الرصيد الآن {posting.BalanceAfter:0.###})");
         }
+
+        // ---- quotes: the one this sale is made from is converted. Goods other open quotes count on are only warned about at
+        // the till (the seller may go on); a sale that took them is written in the audit log here.
+        if (request.QuotationId is { } quotationId && replacing is null)
+        {
+            await db.LockRowAsync("Quotations", quotationId, ct);
+            var quote = await db.Quotations.FirstOrDefaultAsync(q => q.Id == quotationId, ct)
+                ?? throw new ValidationFailedException("quotationId", "عرض السعر غير موجود");
+            if (quote.Status == QuotationStatus.Voided) throw new BusinessRuleException($"عرض السعر {quote.Number} ملغى");
+            if (quote.Status == QuotationStatus.Converted) throw new BusinessRuleException($"عرض السعر {quote.Number} تحوّل لفاتورة من قبل");
+            quote.Status = QuotationStatus.Converted;
+            quote.SaleInvoiceId = invoice.Id;
+            quote.ConvertedAt = now;
+            audit.Log("Quotation.Convert", "Quotation", quote.Id.ToString(), null, new { quote.Number, Invoice = invoice.Number, invoice.Total });
+        }
+        if (!offline)
+        {
+            var soldIds = invoice.Lines.Select(l => l.ProductId).Distinct().ToList();
+            var held = await QuotationReservations.OpenLinesAsync(db, clock.LocalToday, soldIds, request.QuotationId, ct);
+            if (held.Count > 0)
+            {
+                var balances = await db.StockBalances.Where(b => b.WarehouseId == invoice.WarehouseId && soldIds.Contains(b.ProductId))
+                    .ToDictionaryAsync(b => b.ProductId, b => b.Quantity, ct);
+                var overReserved = held.GroupBy(h => h.ProductId)
+                    .Where(g => balances.GetValueOrDefault(g.Key) + 0.0001m < g.Sum(x => x.BaseQuantity))
+                    .Select(g => new
+                    {
+                        Product = invoice.Lines.First(l => l.ProductId == g.Key).ProductName,
+                        StockAfter = balances.GetValueOrDefault(g.Key),
+                        Reserved = g.Sum(x => x.BaseQuantity),
+                        Quotes = g.Select(x => x.Number).Distinct().ToList(),
+                    }).ToList();
+                if (overReserved.Count > 0)
+                    audit.Log("Sale.OverReserved", "SaleInvoice", invoice.Id.ToString(), null, new { invoice.Number, Products = overReserved });
+            }
+        }
+
         if (review.Count > 0 || approved.Count > 0)
         {
             var note = string.Join('\n', review.Concat(approved).Distinct());

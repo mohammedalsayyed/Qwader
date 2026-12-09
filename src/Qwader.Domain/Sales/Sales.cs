@@ -200,3 +200,63 @@ public class SaleReturnLine : Entity
     public SaleReturn SaleReturn { get; set; } = null!;
     public SaleInvoiceLine SaleInvoiceLine { get; set; } = null!;
 }
+
+public enum QuotationStatus
+{
+    /// <summary>Given to the customer and not yet answered. While still valid (ValidUntil not past) its quantities are reserved.</summary>
+    Open = 1,
+    /// <summary>The customer took it: an invoice was made from it.</summary>
+    Converted = 2,
+    Voided = 3,
+}
+
+/// <summary>
+/// «عرض سعر»: products and prices offered to a customer. Not a sale: no stock, no money, no debt, not in any report. While it is
+/// open and valid its quantities are reserved — a sale that would take them is warned — and it can become an invoice.
+/// </summary>
+public class Quotation : AuditableEntity
+{
+    public string Number { get; set; } = string.Empty;
+    public DateTime Date { get; set; }
+    /// <summary>The last day (store-local) it holds: its prices and its reservation.</summary>
+    public DateOnly ValidUntil { get; set; }
+    /// <summary>The registered customer with that phone, if any (a quote never creates one).</summary>
+    public int? CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string CustomerPhone { get; set; } = string.Empty;
+    public PriceTier PriceTier { get; set; }
+    public decimal GrossTotal { get; set; }
+    public decimal LineDiscountTotal { get; set; }
+    public decimal InvoiceDiscount { get; set; }
+    public decimal Total { get; set; }
+    public string? Notes { get; set; }
+    public QuotationStatus Status { get; set; } = QuotationStatus.Open;
+    public int SalespersonId { get; set; }
+    /// <summary>The invoice made from it.</summary>
+    public int? SaleInvoiceId { get; set; }
+    public DateTime? ConvertedAt { get; set; }
+    public DateTime? VoidedAt { get; set; }
+    public int? VoidedById { get; set; }
+    public string? VoidReason { get; set; }
+
+    public ICollection<QuotationLine> Lines { get; set; } = [];
+}
+
+public class QuotationLine : Entity
+{
+    public int QuotationId { get; set; }
+    public int ProductId { get; set; }
+    public string ProductName { get; set; } = string.Empty;
+    /// <summary>The extra unit it is offered in (a dozen); null = the base unit. Quantity and prices are per this unit.</summary>
+    public int? ProductUnitId { get; set; }
+    public string? UnitName { get; set; }
+    public decimal UnitFactor { get; set; } = 1;
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal LineDiscount { get; set; }
+    /// <summary>Quantity × price − line discount.</summary>
+    public decimal LineTotal { get; set; }
+
+    public Quotation Quotation { get; set; } = null!;
+    public Product Product { get; set; } = null!;
+}

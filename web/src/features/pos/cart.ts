@@ -106,6 +106,21 @@ export interface Cart {
   lines: CartLine[];
   editing?: CartEditing | null;
   customer?: CartCustomer | null;
+  /** «عرض سعر»: saved as a quote (no stock, no money). Quantities may go over the stock, with a warning. */
+  quote?: boolean;
+  /** Made from this quote («حوّله لفاتورة»): the sale converts it, and its own reservation is not counted against it. */
+  fromQuote?: { id: number; number: string } | null;
+}
+
+/** Products whose quantity on the cart is over the stock (a quote may ask for more): name, wanted and stock, in base units. */
+export function overStock(lines: CartLine[]) {
+  const byProduct = new Map<number, { name: string; unitName: string; wanted: number; stock: number }>();
+  for (const l of lines) {
+    const p = byProduct.get(l.productId) ?? { name: l.name, unitName: l.base.unitName, wanted: 0, stock: l.stock };
+    p.wanted = round3(p.wanted + l.quantity * l.factor);
+    byProduct.set(l.productId, p);
+  }
+  return [...byProduct.values()].filter((p) => p.wanted > round3(p.stock) + 0.0005);
 }
 
 /** The name a held invoice goes by: its customer's, if one was given. */
@@ -251,6 +266,21 @@ export function useCart() {
     });
   }, []);
 
+  /** «حوّله لفاتورة»: the quote's lines at the prices chosen (the quote's or today's); the sale converts it. */
+  const startFromQuote = useCallback((tier: PriceTier, quote: { id: number; number: string }, customer: CartCustomer,
+    items: { p: ProductLike; unit: ProductUnit | null; quantity: number; unitPrice: number | null; lineDiscount: number }[]) => {
+    setCart(() => {
+      const lines = items.map(({ p, unit, quantity, unitPrice, lineDiscount }) => {
+        const line = makeLine(p, unit, quantity, tier);
+        return unitPrice == null ? line : { ...line, unitPrice, lineDiscount, customPrice: unitPrice !== tierPrice(line, tier) };
+      });
+      return { ...newCart(tier), lines: withAvailability(lines), fromQuote: quote, customer };
+    });
+  }, []);
+
+  /** Switches the invoice between a sale and a quote («عرض سعر»). */
+  const setQuote = useCallback((quote: boolean) => setCart((c) => ({ ...c, quote })), []);
+
   // Two tabs of the till load the same saved cart, and so the same key. When the other tab finishes a sale with it (its
   // cart empties under a new key), this tab takes a new key and keeps its lines: its sale is never taken for a repeat of
   // the other one. (The server refuses a reused key with other goods too.)
@@ -279,16 +309,16 @@ export function useCart() {
       const existing = c.lines.find((l) => l.key === key);
       const others = c.lines.filter((l) => l.productId === p.id && l.key !== key).reduce((s, l) => s + l.quantity * l.factor, 0);
       const have = existing?.quantity ?? 0;
-      const wanted = unit ? round3(have + 1) : oneMore(have, p.quantity - others, fractions);
-      if (wanted === null || round3(wanted * factor + others) > p.quantity) {
+      const wanted = unit || c.quote ? round3(have + 1) : oneMore(have, p.quantity - others, fractions);
+      if (!c.quote && (wanted === null || round3(wanted * factor + others) > p.quantity)) {
         const left = Math.max(0, round3(p.quantity - others));
         error = left <= 0 ? `«${p.displayName}» غير متوفر في المخزون`
           : unit ? `المتوفر من «${p.displayName}» ${left} ${p.unitName} فقط — لا يكفي ${wanted} ${unit.unitName}`
           : `المتوفر من «${p.displayName}» هو ${left} فقط`;
         return c;
       }
-      if (existing) return { ...c, lines: withAvailability(c.lines.map((l) => (l === existing ? { ...l, quantity: wanted, stock: p.quantity } : l))) };
-      return { ...c, lines: withAvailability([makeLine(p, unit, wanted, c.tier), ...c.lines]) };
+      if (existing) return { ...c, lines: withAvailability(c.lines.map((l) => (l === existing ? { ...l, quantity: wanted!, stock: p.quantity } : l))) };
+      return { ...c, lines: withAvailability([makeLine(p, unit, wanted!, c.tier), ...c.lines]) };
     });
     return error;
   }, []);
@@ -310,7 +340,7 @@ export function useCart() {
       const target = c.lines.find((l) => l.key === newKey);
       const quantity = target ? round3(target.quantity + 1) : 1;
       const others = c.lines.filter((l) => l.productId === line.productId && l.key !== key && l.key !== newKey).reduce((s, l) => s + l.quantity * l.factor, 0);
-      if (round3(quantity * choice.factor + others) > line.stock) {
+      if (!c.quote && round3(quantity * choice.factor + others) > line.stock) {
         error = `المتوفر من «${line.name}» لا يكفي ${choice.unitName}`;
         return c;
       }
@@ -372,5 +402,5 @@ export function useCart() {
   const renameHeld = useCallback((id: string, label: string) =>
     writeHeld(loadHeld().map((h) => (h.id === id ? { ...h, label: label.trim() || h.label } : h))), [writeHeld]);
 
-  return { cart, add, update, remove, changeUnit, setTier, reset, startEdit, held, hold, resume, dropHeld, renameHeld, setCustomer };
+  return { cart, add, update, remove, changeUnit, setTier, reset, startEdit, startFromQuote, setQuote, held, hold, resume, dropHeld, renameHeld, setCustomer };
 }

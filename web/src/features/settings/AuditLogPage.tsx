@@ -28,13 +28,14 @@ interface AuditEntry {
 
 /** Where an entry's record opens, when it has a page. */
 const ENTITY_PAGES: Record<string, string> = {
-  Product: '/products/', SaleInvoice: '/sales/', PurchaseInvoice: '/purchases/', Customer: '/customers/', Supplier: '/suppliers/',
+  Product: '/products/', SaleInvoice: '/sales/', Quotation: '/quotations/', PurchaseInvoice: '/purchases/', Customer: '/customers/', Supplier: '/suppliers/',
   ReceiptVoucher: '/receipts/', PaymentVoucher: '/payments/', StockCount: '/inventory/counts/', FinancialAccount: '/accounts/',
 };
 
 const AREAS = [
   { value: '', label: 'الكل' },
   { value: 'Sale', label: 'المبيعات' },
+  { value: 'Quotation', label: 'عروض الأسعار' },
   { value: 'Purchase', label: 'المشتريات' },
   { value: 'Product', label: 'المنتجات' },
   { value: 'Inventory', label: 'المخزون' },

@@ -101,6 +101,8 @@ export interface CreateSaleInput {
   notes?: string | null;
   /** Set when the sale was made without internet: when it happened. */
   soldOfflineAt?: string | null;
+  /** The open quote («عرض سعر») this sale is made from: it becomes «تحوّل لفاتورة». */
+  quotationId?: number | null;
 }
 
 /** What a till keeps on the device to sell without internet. */
@@ -392,4 +394,115 @@ export const SALE_STATUS: Record<SaleStatus, { label: string; tone: 'success' | 
   PartiallyReturned: { label: 'مرتجع جزئي', tone: 'warning' },
   Returned: { label: 'مرتجعة', tone: 'neutral' },
   Voided: { label: 'ملغاة', tone: 'danger' },
+};
+
+// ---------------------------------------------------------------- quotations («عروض الأسعار»)
+
+/** open: holds its prices and goods until validUntil; expired: past it (holds nothing); converted to an invoice; voided. */
+export type QuotationState = 'open' | 'expired' | 'converted' | 'voided';
+
+export const QUOTATION_STATE: Record<QuotationState, { label: string; tone: 'success' | 'warning' | 'neutral' | 'danger' | 'brand' }> = {
+  open: { label: 'قائم', tone: 'success' },
+  expired: { label: 'منتهي', tone: 'warning' },
+  converted: { label: 'تحوّل لفاتورة', tone: 'brand' },
+  voided: { label: 'ملغى', tone: 'danger' },
+};
+
+export interface CreateQuotationInput {
+  idempotencyKey: string;
+  priceTier: PriceTier;
+  customerName: string;
+  customerPhone: string;
+  invoiceDiscount: number;
+  lines: CreateSaleInput['lines'];
+  notes?: string | null;
+  /** Valid until today + this many days. */
+  validDays: number;
+}
+
+export interface QuotationListItem {
+  id: number;
+  number: string;
+  date: string;
+  validUntil: string;
+  customerName: string;
+  customerPhone: string;
+  total: number;
+  state: QuotationState;
+  salespersonName: string;
+  itemCount: number;
+  /** Open only: lines the stock no longer covers. */
+  shortLines: number;
+  saleInvoiceId: number | null;
+  saleNumber: string | null;
+}
+
+export interface QuotationLine {
+  id: number;
+  productId: number;
+  sku: string;
+  productName: string;
+  unitName: string;
+  productUnitId: number | null;
+  unitFactor: number;
+  quantity: number;
+  unitPrice: number;
+  lineDiscount: number;
+  lineTotal: number;
+  /** Today's price of this unit at the quote's tier. */
+  currentPrice: number;
+  /** Base unit: in stock now, and what this quote lacks of it. */
+  stock: number;
+  shortage: number;
+  baseUnitName: string;
+}
+
+export interface Quotation {
+  id: number;
+  number: string;
+  date: string;
+  validUntil: string;
+  state: QuotationState;
+  priceTier: PriceTier;
+  customerId: number | null;
+  customerName: string;
+  customerPhone: string;
+  grossTotal: number;
+  lineDiscountTotal: number;
+  invoiceDiscount: number;
+  total: number;
+  notes: string | null;
+  salespersonName: string;
+  saleInvoiceId: number | null;
+  saleNumber: string | null;
+  convertedAt: string | null;
+  voidedAt: string | null;
+  voidReason: string | null;
+  voidedByName: string | null;
+  canVoid: boolean;
+  lines: QuotationLine[];
+}
+
+export interface ProductReservation {
+  productId: number;
+  productName: string;
+  baseUnitName: string;
+  stock: number;
+  reserved: number;
+  quotes: { id: number; number: string; customerName: string; quantity: number; validUntil: string }[];
+}
+
+export const quotationsApi = {
+  list: (q: { state?: QuotationState | ''; search?: string; page: number; pageSize: number }) =>
+    api<PagedResult<QuotationListItem>>('/quotations', { query: q }),
+  get: (id: number) => api<Quotation>(`/quotations/${id}`),
+  create: (input: CreateQuotationInput) => api<Quotation>('/quotations', {
+    method: 'POST',
+    body: { ...input, invoiceDiscount: round2(input.invoiceDiscount),
+      lines: input.lines.map((l) => ({ ...l, quantity: round3(l.quantity), unitPrice: round2(l.unitPrice), lineDiscount: round2(l.lineDiscount) })) },
+  }),
+  void: (id: number, reason: string) => api<Quotation>(`/quotations/${id}/void`, { method: 'POST', body: { reason } }),
+  /** What open quotes hold of these products; `exclude`: the quote being converted. */
+  reservations: (productIds: number[], exclude?: number | null) =>
+    api<ProductReservation[]>(`/quotations/reservations?${[...productIds.map((id) => `productIds=${id}`), exclude ? `exclude=${exclude}` : ''].filter(Boolean).join('&')}`),
 };

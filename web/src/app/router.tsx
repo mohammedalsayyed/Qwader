@@ -32,6 +32,8 @@ const PosPage = page(() => import('@/features/pos/PosPage'), 'PosPage');
 const NotificationsPage = page(() => import('@/features/auth/NotificationsPage'), 'NotificationsPage');
 const SalesPage = page(() => import('@/features/sales/SalesPage'), 'SalesPage');
 const SaleDetailPage = page(() => import('@/features/sales/SaleDetailPage'), 'SaleDetailPage');
+const QuotationsPage = page(() => import('@/features/quotations/QuotationsPages'), 'QuotationsPage');
+const QuotationDetailPage = page(() => import('@/features/quotations/QuotationsPages'), 'QuotationDetailPage');
 const CustomersPage = page(() => import('@/features/customers/CustomersPage'), 'CustomersPage');
 const CustomerDetailPage = page(() => import('@/features/customers/CustomersPage'), 'CustomerDetailPage');
 const AccountsPage = page(() => import('@/features/finance/AccountsPage'), 'AccountsPage');
@@ -188,6 +190,8 @@ export const router = createBrowserRouter([
           guarded('pos/queue', <OfflineQueuePage />, [P.SalesCreate]),
           guarded('sales', <SalesPage />, [P.SalesCreate, P.SalesViewAll]),
           guarded('sales/:id', <SaleDetailPage />, [P.SalesCreate, P.SalesViewAll]),
+          guarded('quotations', <QuotationsPage />, [P.SalesCreate, P.SalesViewAll]),
+          guarded('quotations/:id', <QuotationDetailPage />, [P.SalesCreate, P.SalesViewAll]),
           guarded('customers', <CustomersPage />, [P.CustomersManage, P.SalesCreate]),
           guarded('customers/:id', <CustomerDetailPage />, [P.CustomersManage, P.SalesCreate]),
           guarded('accounts', <AccountsPage />, [P.AccountsView, P.AccountsManage]),

@@ -6,6 +6,7 @@ import {
   Boxes,
   FileSpreadsheet,
   FileText,
+  FileSignature,
   FolderTree,
   HandCoins,
   Home,
@@ -49,6 +50,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'لوحة التحكم', icon: Home, anyOf: [], group: 'daily' },
   { to: '/pos', label: 'نقطة البيع', icon: ShoppingCart, anyOf: [P.SalesCreate], group: 'daily' },
   { to: '/sales', label: 'فواتير المبيعات', icon: FileText, anyOf: [P.SalesCreate, P.SalesViewAll], group: 'daily' },
+  { to: '/quotations', label: 'عروض الأسعار', icon: FileSignature, anyOf: [P.SalesCreate, P.SalesViewAll], group: 'daily' },
   { to: '/customers', label: 'العملاء', icon: Users, anyOf: [P.CustomersManage, P.SalesCreate], group: 'daily' },
   { to: '/transfers', label: 'الحوالات والتحويلات', icon: ArrowLeftRight, anyOf: [P.TransfersCreate, P.TransfersReview], group: 'daily' },
 

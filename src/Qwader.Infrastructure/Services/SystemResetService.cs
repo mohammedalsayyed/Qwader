@@ -84,6 +84,8 @@ public sealed class SystemResetService(
             deleted += await db.OpeningCreditAllocations.ExecuteDeleteAsync(ct);
             deleted += await db.ReturnCreditAllocations.ExecuteDeleteAsync(ct);
             deleted += await db.OffsetAllocations.ExecuteDeleteAsync(ct);
+            deleted += await db.QuotationLines.ExecuteDeleteAsync(ct);
+            deleted += await db.Quotations.ExecuteDeleteAsync(ct);
             deleted += await db.PartyOffsets.ExecuteDeleteAsync(ct);
             deleted += await db.ClosedYears.ExecuteDeleteAsync(ct); // the closed years were of the books just emptied
             deleted += await db.UserNotifications.ExecuteDeleteAsync(ct); // they point at invoices and transfers that are gone

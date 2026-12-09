@@ -51,6 +51,7 @@ public enum DocumentType
     StockAdjustment = 11,
     PayrollSettlement = 12,
     PartyOffset = 13,
+    Quotation = 14,
     Customer = 20,
     Supplier = 21,
     Product = 22,

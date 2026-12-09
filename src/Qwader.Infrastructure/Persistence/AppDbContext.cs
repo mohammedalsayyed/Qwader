@@ -72,6 +72,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
     public DbSet<ReturnCreditAllocation> ReturnCreditAllocations => Set<ReturnCreditAllocation>();
     public DbSet<PartyOffset> PartyOffsets => Set<PartyOffset>();
     public DbSet<OffsetAllocation> OffsetAllocations => Set<OffsetAllocation>();
+    public DbSet<Domain.Sales.Quotation> Quotations => Set<Domain.Sales.Quotation>();
+    public DbSet<Domain.Sales.QuotationLine> QuotationLines => Set<Domain.Sales.QuotationLine>();
     public DbSet<Domain.Payroll.Employee> Employees => Set<Domain.Payroll.Employee>();
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
     public DbSet<Domain.Payroll.PayrollEntry> PayrollEntries => Set<Domain.Payroll.PayrollEntry>();
