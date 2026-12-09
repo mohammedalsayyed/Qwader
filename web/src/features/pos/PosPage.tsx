@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { CloudOff, FilePen, Minus, PackageX, Pause, Pencil, Play, Plus, ScanBarcode, ShoppingCart, Trash2, X } from 'lucide-react';
+import { CloudOff, FilePen, FileText, Minus, PackageX, Pause, Pencil, Play, Plus, ScanBarcode, ShoppingCart, Trash2, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
 import { productsApi, type ProductUnit } from '@/api/catalog';
 import { ApiError } from '@/api/client';
-import { customersApi, salesApi, type PriceTier, type Sale } from '@/api/sales';
+import { customersApi, quotationsApi, salesApi, type PriceTier, type Quotation, type Sale } from '@/api/sales';
 import { useAuth } from '@/auth/AuthProvider';
 import { P } from '@/auth/permissions';
 import { Button, IconButton } from '@/components/ui/Button';
@@ -24,11 +24,11 @@ import { applyOfflineChanges, findByCode, searchProducts, snapshotAge, useOfflin
 import { formatDateTime } from '@/lib/format';
 import { cartTotals, floorPrice, lineTotal, tierPrice, toCartProduct, unitChoices, useCart, type CartLine, type HeldCart } from './cart';
 import { useIsOffline } from './OfflineSales';
-import { CheckoutSheet, SaleDoneSheet } from './CheckoutSheet';
+import { CheckoutSheet, QuoteDoneSheet, SaleDoneSheet } from './CheckoutSheet';
 import { BarcodeScannerSheet, ScanButton } from '@/components/ui/BarcodeScanner';
 
 export function PosPage() {
-  const { cart, add, update, remove, changeUnit, setTier, reset, startEdit, held, hold, resume, dropHeld, renameHeld, setCustomer } = useCart();
+  const { cart, add, update, remove, changeUnit, setTier, reset, startEdit, startFromQuote, setQuote, held, hold, resume, dropHeld, renameHeld, setCustomer } = useCart();
   const [params, setParams] = useSearchParams();
   const [loadingEdit, setLoadingEdit] = useState(false);
   const units = useLookups().data?.units; // loads accounts early too, so checkout opens instantly
@@ -45,6 +45,7 @@ export function PosPage() {
   const [flashKey, setFlashKey] = useState<string | null>(null);
   const [checkout, setCheckout] = useState(false);
   const [done, setDone] = useState<{ sale: Sale; change: number } | null>(null);
+  const [quoteDone, setQuoteDone] = useState<Quotation | null>(null);
   const [flash, setFlash] = useState<number | null>(null);
   const [scanning, setScanning] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -79,6 +80,10 @@ export function PosPage() {
     const error = add(p, unit, !units?.find((u) => u.name === p.unitName)?.wholeNumbersOnly);
     if (error) toast.error(error);
     else {
+      // A quote may ask for more than there is: said, not refused.
+      const inCart = cart.lines.filter((l) => l.productId === p.id).reduce((s, l) => s + l.quantity * l.factor, 0) + (unit?.factor ?? 1);
+      if (cart.quote && round3(inCart) > round3(p.quantity))
+        toast.info(`المتاح من «${p.displayName}» ${formatQuantity(Math.max(0, p.quantity))} ${p.unitName} بس — عرض السعر يقبل أكثر`);
       // Sold anyway; the warning is so the purchase price gets entered (its profit reads as the whole price until then).
       if (p.noCost ?? p.averageCost === 0) toast.info(`تنبيه: تكلفة «${p.displayName}» صفر (لم يُدخَل سعر الشراء) — يكمل البيع عادي، لكن الربح لن يكون صحيحًا`);
       setFlash(p.id);
@@ -186,12 +191,73 @@ export function PosPage() {
     // Runs when the till is opened for an edit.
   }, [editParam]);
 
+  // «عرض سعر جديد» from the quotes list opens the till with ?new=quote.
+  useEffect(() => {
+    if (params.get('new') !== 'quote') return;
+    if (!cart.editing && !cart.fromQuote) setQuote(true);
+    setParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
+  // «حوّله لفاتورة» opens the till with ?quote=<id>&prices=quote|today: the quote's lines, at the prices the seller chose.
+  const quoteParam = Number(params.get('quote')) || 0;
+  const quotePrices = params.get('prices') === 'today' ? 'today' : 'quote';
+  useEffect(() => {
+    if (!quoteParam) return;
+    let cancelled = false;
+    setLoadingEdit(true);
+    (async () => {
+      try {
+        const quote = await quotationsApi.get(quoteParam);
+        if (quote.state === 'converted' || quote.state === 'voided') throw new Error(`عرض السعر ${quote.number} ${quote.state === 'voided' ? 'ملغى' : 'تحوّل لفاتورة من قبل'}`);
+        const ids = [...new Set(quote.lines.map((l) => l.productId))];
+        const products = new Map((await Promise.all(ids.map((id) => productsApi.get(id)))).map((p) => [p.id, p]));
+        if (cancelled) return;
+        const tier = quote.priceTier === 'Wholesale' && !canWholesale ? 'Retail' : quote.priceTier;
+        const quotePriced = quotePrices === 'quote' && tier === quote.priceTier;
+        startFromQuote(tier, { id: quote.id, number: quote.number },
+          { mode: 'customer', customer: null, name: quote.customerName, phone: quote.customerPhone },
+          quote.lines.map((l) => {
+            const product = toCartProduct(products.get(l.productId)!);
+            const net = l.lineTotal / l.quantity;
+            const exact = Math.abs(round2(net) * l.quantity - l.lineTotal) < 0.005;
+            return {
+              p: product,
+              unit: product.units?.find((u) => u.id === l.productUnitId) ?? null,
+              quantity: l.quantity,
+              unitPrice: quotePriced ? (exact ? round2(net) : l.unitPrice) : null,
+              lineDiscount: quotePriced && !exact ? l.lineDiscount : 0,
+            };
+          }));
+        const short = quote.lines.filter((l) => l.quantity * l.unitFactor > (products.get(l.productId)?.quantity ?? 0));
+        if (short.length > 0) toast.error(`المخزون لا يكفي: ${short.map((l) => `«${l.productName}»`).join('، ')} — عدّل الكمية قبل البيع`);
+        else toast.info(`عرض السعر ${quote.number} ${quotePriced ? 'بأسعاره' : 'بأسعار اليوم'}: راجع ثم «الدفع»`);
+      } catch (e) {
+        if (!cancelled) toast.error(errorMessage(e));
+      } finally {
+        if (!cancelled) { setLoadingEdit(false); setParams({}, { replace: true }); }
+      }
+    })();
+    return () => { cancelled = true; };
+    // Runs when the till is opened from a quote.
+  }, [quoteParam]);
+
   return (
     <div className="pb-[calc(7rem+env(safe-area-inset-bottom))] lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-6 lg:pb-0 2xl:grid-cols-[minmax(0,1fr)_440px_300px]">
       {/* ---------------- search & results ---------------- */}
       <section className="min-w-0">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h1 className="text-xl font-bold">بيع جديد</h1>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-bold">{cart.quote ? 'عرض سعر جديد' : 'بيع جديد'}</h1>
+          <div className="ms-auto flex rounded-xl bg-black/5 p-1" role="radiogroup" aria-label="بيع أو عرض سعر">
+            {([false, true] as const).map((isQuote) => (
+              <button key={String(isQuote)} type="button" role="radio" aria-checked={!!cart.quote === isQuote}
+                disabled={isQuote && (offline || !!cart.editing || !!cart.fromQuote)}
+                onClick={() => setQuote(isQuote)}
+                className={cn('h-9 rounded-lg px-3 text-sm font-semibold disabled:opacity-40', !!cart.quote === isQuote ? 'bg-surface shadow-sm' : 'text-muted')}>
+                {isQuote ? 'عرض سعر' : 'بيع'}
+              </button>
+            ))}
+          </div>
           {canWholesale && <div className="flex rounded-xl bg-black/5 p-1" role="radiogroup" aria-label="نوع السعر">
             {(['Retail', 'Wholesale'] as const).map((t) => (
               <button key={t} type="button" role="radio" aria-checked={cart.tier === t} onClick={() => setTier(t)}
@@ -203,6 +269,21 @@ export function PosPage() {
         </div>
 
         {loadingEdit && <Spinner className="py-4" />}
+        {cart.quote && (
+          <p className="mb-3 flex items-start gap-2 rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">
+            <FileText className="mt-0.5 size-5 shrink-0" />
+            <span>عرض سعر: لا يُخصم من المخزون ولا تُسجَّل فلوس. يمكن طلب كمية أكثر من المتوفر، وتُحجز البضاعة للزبون حتى انتهاء صلاحية العرض.</span>
+          </p>
+        )}
+        {cart.fromQuote && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">
+            <span className="flex items-center gap-2">
+              <FileText className="size-5 shrink-0" />
+              <span>بيع من عرض السعر <b className="ltr inline-block">{cart.fromQuote.number}</b>: عند الاعتماد يصير العرض «تحوّل لفاتورة».</span>
+            </span>
+            <Button size="sm" variant="outline" onClick={() => reset()}><X className="size-4" /> إلغاء</Button>
+          </div>
+        )}
         {cart.editing && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             <span className="flex items-center gap-2">
@@ -247,8 +328,8 @@ export function PosPage() {
                   const out = round3(p.quantity - inCart) <= 0;
                   return (
                     <li key={p.id}>
-                      <button type="button" disabled={out} onClick={() => addProduct(p)}
-                        className={cn('flex w-full items-center gap-3 p-3 text-start transition', out ? 'opacity-50' : 'active:bg-brand-50',
+                      <button type="button" disabled={out && !cart.quote} onClick={() => addProduct(p)}
+                        className={cn('flex w-full items-center gap-3 p-3 text-start transition', out && !cart.quote ? 'opacity-50' : 'active:bg-brand-50',
                           flash === p.id && 'bg-green-50')}>
                         <ProductThumb fileId={p.imageFileId} size="sm" />
                         <span className="min-w-0 flex-1">
@@ -262,7 +343,7 @@ export function PosPage() {
                           </span>
                         </span>
                         <span className="tabular shrink-0 font-bold">{formatMoney(tierPrice(p, cart.tier))}</span>
-                        <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-xl', out ? 'bg-canvas text-muted' : 'bg-brand-700 text-white')}>
+                        <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-xl', out && !cart.quote ? 'bg-canvas text-muted' : 'bg-brand-700 text-white')}>
                           <Plus className="size-5" />
                         </span>
                       </button>
@@ -270,7 +351,7 @@ export function PosPage() {
                       {(p.units?.length ?? 0) > 0 && (
                         <div className="flex flex-wrap justify-end gap-2 px-3 pb-3">
                           {p.units!.map((u) => {
-                            const short = p.quantity - inCart < u.factor;
+                            const short = !cart.quote && p.quantity - inCart < u.factor;
                             return (
                               <button key={u.id} type="button" disabled={short} onClick={() => addProduct(p, u)}
                                 className={cn('inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold',
@@ -335,6 +416,9 @@ export function PosPage() {
               <li key={l.key} className="rounded-card border border-line bg-surface p-3">
                 <button type="button" onClick={() => setEditing(l)} className="block w-full text-start font-semibold leading-snug">{l.name}</button>
                 {l.noCost && <p className="mt-0.5 text-xs font-semibold text-warning">تكلفته صفر — لم يُدخَل سعر الشراء</p>}
+                {l.quantity > l.available + 0.0005 && (
+                  <p className="mt-0.5 text-xs font-semibold text-danger">المتاح {formatQuantity(l.available)} {l.unitName} بس{cart.quote ? ' — العرض يقبل أكثر' : ''}</p>
+                )}
                 {l.units.length > 0 && (
                   <div className="mt-1.5 flex rounded-xl bg-black/5 p-1" role="radiogroup" aria-label={`وحدة البيع: ${l.name}`}>
                     {unitChoices(l).map((u) => (
@@ -357,9 +441,9 @@ export function PosPage() {
                       onClick={() => (l.quantity <= 1 ? remove(l.key) : update(l.key, { quantity: l.quantity - 1 }))}>
                       {l.quantity <= 1 ? <Trash2 className="size-5 text-danger" /> : <Minus className="size-5" />}
                     </IconButton>
-                    <QuantityInput line={l} onChange={(quantity) => update(l.key, { quantity })} onLimit={(msg) => toast.error(msg)} />
-                    <IconButton label="زيادة الكمية" className="border border-line" disabled={l.quantity >= l.available}
-                      onClick={() => update(l.key, { quantity: Math.min(l.quantity + 1, l.available) })}>
+                    <QuantityInput line={l} unlimited={!!cart.quote} onChange={(quantity) => update(l.key, { quantity })} onLimit={(msg) => toast.error(msg)} />
+                    <IconButton label="زيادة الكمية" className="border border-line" disabled={!cart.quote && l.quantity >= l.available}
+                      onClick={() => update(l.key, { quantity: cart.quote ? round3(l.quantity + 1) : Math.min(l.quantity + 1, l.available) })}>
                       <Plus className="size-5" />
                     </IconButton>
                   </div>
@@ -375,7 +459,7 @@ export function PosPage() {
           <div className="mt-3 hidden rounded-card border border-line bg-surface p-4 lg:block">
             <Totals subtotal={totals.subtotal} discounts={round2(totals.lineDiscounts + totals.priceReductions)} />
             <Button block size="lg" variant="accent" className="mt-3" onClick={() => setCheckout(true)}>
-              <ShoppingCart className="size-5" /> الدفع
+              {cart.quote ? <><FileText className="size-5" /> حفظ عرض السعر</> : <><ShoppingCart className="size-5" /> الدفع</>}
             </Button>
           </div>
         )}
@@ -395,14 +479,14 @@ export function PosPage() {
               <p className="tabular text-2xl font-bold">{formatMoney(totals.subtotal)}</p>
             </div>
             <Button size="lg" variant="accent" className="px-8" onClick={() => setCheckout(true)}>
-              الدفع
+              {cart.quote ? 'عرض السعر' : 'الدفع'}
             </Button>
           </div>
         </div>
       )}
 
       {editing && (
-        <LineSheet line={cart.lines.find((l) => l.key === editing.key) ?? editing} tier={cart.tier}
+        <LineSheet line={cart.lines.find((l) => l.key === editing.key) ?? editing} tier={cart.tier} unlimited={!!cart.quote}
           tierPrice={tierPrice(cart.lines.find((l) => l.key === editing.key) ?? editing, cart.tier)}
           onSave={(patch) => update(editing.key, patch)} onRemove={() => remove(editing.key)} onClose={() => setEditing(null)} />
       )}
@@ -410,6 +494,8 @@ export function PosPage() {
         <CheckoutSheet cart={cart} subtotal={totals.subtotal} lineDiscounts={totals.lineDiscounts} offline={offline} canSellOffline={!!snapshot && age.usable}
           onClose={() => setCheckout(false)}
           onCustomer={setCustomer}
+          onQuote={setQuote}
+          onQuoteDone={(quote) => { setCheckout(false); reset(); setQ(''); setQuoteDone(quote); }}
           onHold={() => {
             setCheckout(false); hold(); setQ('');
             toast.success('عُلّقت الفاتورة — تجدها في «الفواتير المعلّقة»');
@@ -422,13 +508,20 @@ export function PosPage() {
           }} />
       )}
       {scanning && <BarcodeScannerSheet continuous title="مسح المنتجات" onDetected={(c) => void onScanned(c)} onClose={() => setScanning(false)} />}
+      {quoteDone && <QuoteDoneSheet quote={quoteDone} onClose={() => { setQuoteDone(null); searchRef.current?.querySelector('input')?.focus(); }} />}
       {done && <SaleDoneSheet sale={done.sale} change={done.change} onClose={() => { setDone(null); setQ(''); searchRef.current?.querySelector('input')?.focus(); }} />}
     </div>
   );
 }
 
 /** The cart's quantity, typed directly (big quantities) as well as with − and +; never more than in stock. */
-function QuantityInput({ line, onChange, onLimit }: { line: CartLine; onChange: (quantity: number) => void; onLimit: (message: string) => void }) {
+function QuantityInput({ line, unlimited = false, onChange, onLimit }: {
+  line: CartLine;
+  /** A quote: more than in stock is allowed (said on the line). */
+  unlimited?: boolean;
+  onChange: (quantity: number) => void;
+  onLimit: (message: string) => void;
+}) {
   const [text, setText] = useState<string | null>(null);
   // A unit counted whole (piece, set, carton) — set in the settings — takes no fractions here either.
   const whole = useLookups().data?.units.find((u) => u.name === line.unitName)?.wholeNumbersOnly ?? false;
@@ -442,7 +535,7 @@ function QuantityInput({ line, onChange, onLimit }: { line: CartLine; onChange: 
       onLimit(`«${line.name}» يُباع بالـ${line.unitName} بدون كسور`);
       return;
     }
-    if (n > line.available) {
+    if (n > line.available && !unlimited) {
       onLimit(`المتوفر من «${line.name}» ${formatQuantity(line.available)} ${line.unitName} فقط`);
       onChange(line.available);
       return;
@@ -524,8 +617,9 @@ const minimumPrice = (l: Pick<CartLine, 'minSalePrice' | 'wholesalePrice'>, tier
   tier === 'Wholesale' ? Math.min(l.minSalePrice, l.wholesalePrice) : l.minSalePrice;
 
 /** Quantity, price and discount of one line. Price/discount changes are checked again by the server. */
-function LineSheet({ line, tier, tierPrice: listPrice, onSave, onRemove, onClose }: {
+function LineSheet({ line, tier, tierPrice: listPrice, unlimited = false, onSave, onRemove, onClose }: {
   line: CartLine;
+  unlimited?: boolean;
   tier: PriceTier;
   tierPrice: number;
   onSave: (patch: Partial<CartLine>) => void;
@@ -553,7 +647,7 @@ function LineSheet({ line, tier, tierPrice: listPrice, onSave, onRemove, onClose
 
   const save = () => {
     if (q === undefined || Number.isNaN(q) || q <= 0) return setError('أدخل كمية صحيحة');
-    if (q > line.available) return setError(`المتوفر ${formatQuantity(line.available)} فقط`);
+    if (q > line.available && !unlimited) return setError(`المتوفر ${formatQuantity(line.available)} فقط`);
     if (p === undefined || Number.isNaN(p) || p < 0) return setError('أدخل سعرًا صحيحًا');
     if (Number.isNaN(d) || d < 0 || d > q * p) return setError('الخصم غير صحيح');
     if (belowMinimum && !mayOverride) return setError(`لا يمكن البيع بأقل من أقل سعر بيع (${formatMoney(minimum)})`);

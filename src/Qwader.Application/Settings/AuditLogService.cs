@@ -61,6 +61,10 @@ public sealed class AuditLogService(IAppDbContext db, IClock clock) : IAuditLogS
         ["Sale.PriceOverride"] = "بيع بأقل من الحد الأدنى أو التكلفة",
         ["Sale.DiscountOverLimit"] = "خصم فوق الحد المسموح",
         ["Sale.Reviewed"] = "مراجعة فاتورة بدون إنترنت",
+        ["Sale.OverReserved"] = "بيع بضاعة محجوزة لعرض سعر",
+        ["Quotation.Create"] = "عرض سعر",
+        ["Quotation.Convert"] = "تحويل عرض سعر لفاتورة",
+        ["Quotation.Void"] = "إلغاء عرض سعر",
         ["Customer.Create"] = "إضافة عميل",
         ["Customer.Update"] = "تعديل عميل",
         ["Supplier.Create"] = "إضافة مورد",
@@ -143,6 +147,7 @@ public sealed class AuditLogService(IAppDbContext db, IClock clock) : IAuditLogS
                 .Select(p => new { p.Id, p.Sku, p.Name, p.Size, p.Color, p.Model }).ToListAsync(ct))
             .ToDictionary(p => p.Id, p => $"{p.Sku} · {Domain.Catalog.Product.BuildDisplayName(p.Name, p.Size, p.Color, p.Model)}"));
         await Add("SaleInvoice", l => db.SaleInvoices.AsNoTracking().Where(x => l.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => $"{x.Number} · {x.CustomerName}", ct));
+        await Add("Quotation", l => db.Quotations.AsNoTracking().Where(x => l.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => $"{x.Number} · {x.CustomerName}", ct));
         // The supplier's name is read in the query: the dictionary's value is built after loading, where the supplier is not loaded.
         await Add("PurchaseInvoice", async l => (await db.PurchaseInvoices.AsNoTracking().Where(x => l.Contains(x.Id))
                 .Select(x => new { x.Id, x.Number, Supplier = x.Supplier.Name }).ToListAsync(ct))

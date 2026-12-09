@@ -64,6 +64,40 @@ public sealed class SaleInvoiceConfiguration : IEntityTypeConfiguration<SaleInvo
     }
 }
 
+public sealed class QuotationConfiguration : IEntityTypeConfiguration<Quotation>
+{
+    public void Configure(EntityTypeBuilder<Quotation> b)
+    {
+        b.Property(q => q.Number).HasMaxLength(30).IsRequired();
+        b.Property(q => q.CustomerName).HasMaxLength(150).IsRequired();
+        b.Property(q => q.CustomerPhone).HasMaxLength(20).IsRequired();
+        b.Property(q => q.Notes).HasMaxLength(500);
+        b.Property(q => q.VoidReason).HasMaxLength(300);
+        b.HasIndex(q => q.Number).IsUnique();
+        b.HasIndex(q => q.Date);
+        b.HasIndex(q => new { q.Status, q.ValidUntil });
+        b.HasOne<Customer>().WithMany().HasForeignKey(q => q.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<SaleInvoice>().WithMany().HasForeignKey(q => q.SaleInvoiceId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<AppUser>().WithMany().HasForeignKey(q => q.SalespersonId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(q => q.Lines).WithOne(l => l.Quotation).HasForeignKey(l => l.QuotationId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class QuotationLineConfiguration : IEntityTypeConfiguration<QuotationLine>
+{
+    public void Configure(EntityTypeBuilder<QuotationLine> b)
+    {
+        b.Property(l => l.ProductName).HasMaxLength(300).IsRequired();
+        b.Property(l => l.Quantity).AsQuantity();
+        b.Property(l => l.UnitName).HasMaxLength(50);
+        b.Property(l => l.UnitFactor).AsQuantity();
+        b.HasOne<ProductUnit>().WithMany().HasForeignKey(l => l.ProductUnitId).OnDelete(DeleteBehavior.SetNull);
+        b.HasIndex(l => l.ProductId);
+        b.HasOne(l => l.Product).WithMany().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Restrict);
+        b.ToTable(t => t.HasCheckConstraint("CK_QuotationLines_Quantity", "[Quantity] > 0"));
+    }
+}
+
 public sealed class SaleInvoiceLineConfiguration : IEntityTypeConfiguration<SaleInvoiceLine>
 {
     public void Configure(EntityTypeBuilder<SaleInvoiceLine> b)

@@ -23,7 +23,9 @@ public sealed record CreateSaleRequest(
     IReadOnlyList<SalePaymentInput> Payments,
     string? Notes,
     /// <summary>Set by a device that sold without internet: when the sale happened. Rules it broke are recorded for review instead of refusing it.</summary>
-    DateTime? SoldOfflineAt = null);
+    DateTime? SoldOfflineAt = null,
+    /// <summary>The open quote («عرض سعر») this sale is made from: it becomes «تحوّل لفاتورة», and its goods are not counted as held for it.</summary>
+    int? QuotationId = null);
 
 /// <summary>Details that move no money or stock. <see cref="CustomerId"/> links a «زبون نقدي» invoice to a registered customer.</summary>
 public sealed record UpdateSaleDetailsRequest(string? Notes, string? CustomerName, string? CustomerPhone, int? CustomerId);

@@ -126,3 +126,28 @@ public sealed class CustomersController(ICustomerService customers) : Controller
     [HasPermission(Permissions.CustomersManage)]
     public Task<CustomerDto> OldBalance(int id, CustomerOldBalanceRequest request, CancellationToken ct) => customers.AddOldBalanceAsync(id, request, ct);
 }
+
+/// <summary>«عروض الأسعار»: offers that move no stock or money; open ones hold their goods until «صالح حتى».</summary>
+[ApiController]
+[Route("api/quotations")]
+[HasPermission(Permissions.SalesCreate, Permissions.SalesViewAll)]
+public sealed class QuotationsController(IQuotationService quotations) : ControllerBase
+{
+    [HttpGet]
+    public Task<PagedResult<QuotationListItemDto>> List([FromQuery] QuotationListRequest request, CancellationToken ct) => quotations.ListAsync(request, ct);
+
+    /// <summary>What open quotes hold of these products (the till warns before selling it). <c>exclude</c>: the quote being converted.</summary>
+    [HttpGet("reservations")]
+    public Task<IReadOnlyList<ProductReservationDto>> Reservations([FromQuery] int[] productIds, [FromQuery] int? exclude, CancellationToken ct) =>
+        quotations.ReservationsAsync(productIds, exclude, ct);
+
+    [HttpGet("{id:int}")]
+    public Task<QuotationDetailDto> Get(int id, CancellationToken ct) => quotations.GetAsync(id, ct);
+
+    [HttpPost]
+    [HasPermission(Permissions.SalesCreate)]
+    public Task<QuotationDetailDto> Create(CreateQuotationRequest request, CancellationToken ct) => quotations.CreateAsync(request, ct);
+
+    [HttpPost("{id:int}/void")]
+    public Task<QuotationDetailDto> Void(int id, VoidRequest request, CancellationToken ct) => quotations.VoidAsync(id, request, ct);
+}

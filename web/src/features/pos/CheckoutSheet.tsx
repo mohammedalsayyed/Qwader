@@ -1,23 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, CloudOff, Pause, Plus, Printer, Save, Share2, ShoppingCart, Trash2, UserRound, X } from 'lucide-react';
+import { CheckCircle2, CloudOff, FileText, Pause, Plus, Printer, Save, Share2, ShoppingCart, Trash2, UserRound, X } from 'lucide-react';
 import { ApiError } from '@/api/client';
-import { customersApi, salesApi, type CreateSaleInput, type CustomerListItem, type Sale } from '@/api/sales';
+import { customersApi, quotationsApi, salesApi, type CreateSaleInput, type CustomerListItem, type Quotation, type Sale } from '@/api/sales';
 import { useAuth } from '@/auth/AuthProvider';
 import { P } from '@/auth/permissions';
 import { Button, IconButton } from '@/components/ui/Button';
-import { Field, Input, Select } from '@/components/ui/Field';
+import { Checkbox, Field, Input, Select, TextArea } from '@/components/ui/Field';
 import { Picker } from '@/components/ui/Picker';
 import { Sheet } from '@/components/ui/Sheet';
+import { useConfirm } from '@/components/ui/Confirm';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
-import { formatMoney } from '@/lib/format';
+import { formatDate, formatMoney, formatQuantity } from '@/lib/format';
 import { parseNumber, round2 } from '@/lib/numbers';
 import { useDebouncedValue, useUnsavedChangesWarning } from '@/lib/hooks';
 import { useLookups, useStoreSettings } from '@/lib/queries';
 import { queueSale, searchCustomers, useOfflineState } from '@/lib/offline';
-import { lineTotal, type Cart, type CartCustomer } from './cart';
+import { lineTotal, overStock, type Cart, type CartCustomer } from './cart';
 import { AccountLogo } from '@/components/finance/FinanceBits';
 
 type CustomerMode = 'walkin' | 'customer';
@@ -28,7 +29,7 @@ interface PaymentRow {
   reference: string;
 }
 
-export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, canSellOffline = false, onClose, onDone, onCustomer, onHold }: {
+export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, canSellOffline = false, onClose, onDone, onCustomer, onHold, onQuote, onQuoteDone }: {
   cart: Cart;
   subtotal: number;
   /** Discounts already given on lines; with `subtotal` they make the gross the discount limit is measured against. */
@@ -43,7 +44,15 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
   onCustomer?: (customer: CartCustomer) => void;
   /** «تعليق الفاتورة»: puts the invoice aside, with its customer. */
   onHold?: () => void;
+  /** The «عرض سعر» box: the invoice becomes a quote (or a sale again). */
+  onQuote?: (quote: boolean) => void;
+  /** A quote saved. */
+  onQuoteDone?: (quote: Quotation) => void;
 }) {
+  const confirm = useConfirm();
+  const quote = !!cart.quote;
+  const [validDays, setValidDays] = useState('7');
+  const [quoteNotes, setQuoteNotes] = useState('');
   const { can, user } = useAuth();
   const { snapshot } = useOfflineState();
   const queryClient = useQueryClient();
@@ -162,6 +171,7 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
     invoiceDiscount: round2(Number.isNaN(discountN) ? 0 : discountN),
     lines: cart.lines.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, productUnitId: l.productUnitId })),
     payments,
+    quotationId: cart.fromQuote?.id ?? null,
   });
 
   /** Keeps the sale on the device; the receipt shows a temporary number until it is sent. */
@@ -180,6 +190,7 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
   const submit = useMutation({
     mutationFn: async () => {
       if (editing && offline) throw new Error('تعديل الفاتورة يحتاج اتصالًا بالإنترنت');
+      if (cart.fromQuote && offline) throw new Error('البيع من عرض سعر يحتاج اتصالًا بالإنترنت');
       if (offline) return saveOffline();
       try {
         // Editing: the old invoice is voided and this one made, together.
@@ -200,8 +211,63 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
     onError: (e) => setError(errorMessage(e)),
   });
 
-  const confirmSale = () => {
+  const saveQuote = useMutation({
+    mutationFn: () => {
+      const i = input();
+      return quotationsApi.create({
+        idempotencyKey: cart.key, priceTier: cart.tier,
+        customerName: customer ? customer.name : newName.trim(), customerPhone: customer ? customer.phone ?? '' : newPhone.trim(),
+        invoiceDiscount: i.invoiceDiscount, lines: i.lines, notes: quoteNotes.trim() || null, validDays: Number(validDays),
+      });
+    },
+    onSuccess: (q) => { void queryClient.invalidateQueries({ queryKey: ['quotations'] }); onQuoteDone?.(q); },
+    onError: (e) => setError(errorMessage(e)),
+  });
+
+  const confirmQuote = () => {
     setError(undefined);
+    if (offline) return setError('عرض السعر يحتاج اتصالًا بالإنترنت');
+    const name = customer ? customer.name : newName.trim();
+    const phone = customer ? customer.phone ?? '' : newPhone.trim();
+    if (mode !== 'customer' || !name || !phone) return setError('عرض السعر يحتاج اسم الزبون ورقم جواله');
+    const days = Number(validDays);
+    if (!Number.isInteger(days) || days < 0 || days > 365) return setError('مدة الصلاحية من 0 إلى 365 يومًا');
+    if (Number.isNaN(discountN) || discountN < 0 || discountN > subtotal) return setError('الخصم غير صحيح');
+    if (!canDiscount && discountN > agorot + 0.001) return setError(`ليست لديك صلاحية خصم؛ يمكنك خصم الأعشار فقط (${formatMoney(agorot)})`);
+    if (overLimit && !mayExceed) return setError(`الخصم (${discountPercent}%) يتجاوز الحد المسموح (${maxDiscount}%)`);
+    saveQuote.mutate();
+  };
+
+  /**
+   * Goods an open quote holds for another customer: the seller is told which quote and may go on (the server writes it in the
+   * audit log). Not checked without internet (the quotes are on the server).
+   */
+  const reservationsAllow = async () => {
+    if (offline) return true;
+    let held;
+    try {
+      held = await quotationsApi.reservations([...new Set(cart.lines.map((l) => l.productId))], cart.fromQuote?.id);
+    } catch {
+      return true; // the check is a warning; the sale does not wait on it
+    }
+    const clashes = held.map((r) => {
+      const wanted = cart.lines.filter((l) => l.productId === r.productId).reduce((t, l) => t + l.quantity * l.factor, 0);
+      return { r, wanted, left: r.stock - wanted };
+    }).filter((x) => x.left + 0.0005 < x.r.reserved);
+    if (clashes.length === 0) return true;
+    const text = clashes.map(({ r }) =>
+      `«${r.productName}»: المتوفر ${formatQuantity(r.stock)} ${r.baseUnitName}، ومحجوز ${formatQuantity(r.reserved)} في ${r.quotes
+        // The number kept left to right on one line (an isolate, and hyphens that do not break).
+        .map((q) => `عرض ⁦${q.number.replace(/-/g, '‑')}⁩ لـ${q.customerName} (${formatQuantity(q.quantity)}، صالح حتى ${formatDate(q.validUntil)})`).join(' و')}`).join(' — ');
+    return confirm({ title: 'في عرض سعر قائم', message: `${text}. إذا بعت الآن لن يكفي الباقي لعرض السعر. هل تريد الاستمرار؟`, confirmLabel: 'استمر بالبيع' });
+  };
+
+  const confirmSale = async () => {
+    setError(undefined);
+    if (quote) return confirmQuote();
+    const over = overStock(cart.lines);
+    if (over.length > 0 && !offline)
+      return setError(`الكمية أكثر من المتوفر: ${over.map((o) => `«${o.name}» (المتوفر ${formatQuantity(o.stock)} ${o.unitName})`).join('، ')} — عدّلها، أو احفظها كعرض سعر`);
     if (offline && !canSellOffline) return setError('لا يمكن البيع بدون إنترنت: بيانات المنتجات على هذا الجهاز قديمة أو غير موجودة');
     if (Number.isNaN(discountN) || discountN < 0 || discountN > subtotal) return setError('الخصم غير صحيح');
     if (!canDiscount && discountN > agorot + 0.001) return setError(`ليست لديك صلاحية خصم؛ يمكنك خصم الأعشار فقط (${formatMoney(agorot)})`);
@@ -213,17 +279,18 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
     if (remaining > 0 && !hasCustomer) return setError('المبلغ غير مكتمل: للبيع الآجل اختر العميل أو اكتب اسمه ورقم جواله');
     if (!split && fullAccountType === 'Cash' && tenderedN !== undefined && !Number.isNaN(tenderedN) && tenderedN < total)
       return setError('المبلغ المستلم أقل من الإجمالي؛ استخدم «دفع جزئي أو بأكثر من حساب»');
+    if (!(await reservationsAllow())) return;
     submit.mutate();
   };
 
   return (
-    <Sheet open onClose={onClose} title="إتمام البيع" size="lg" submitOnEnter={false}
+    <Sheet open onClose={onClose} title={quote ? 'حفظ عرض سعر' : 'إتمام البيع'} size="lg" submitOnEnter={false}
       footer={
         <div className="space-y-2">
           {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-medium text-danger">{error}</p>}
           <div className="flex items-center justify-between text-sm">
-            <span>الإجمالي <b className="tabular text-xl">{formatMoney(total)}</b></span>
-            {pendingPaid > 0 ? <span className="font-semibold text-amber-700">بانتظار التحقق: {formatMoney(pendingPaid)}</span>
+            <span>{quote ? 'إجمالي العرض' : 'الإجمالي'} <b className="tabular text-xl">{formatMoney(total)}</b></span>
+            {quote ? null : pendingPaid > 0 ? <span className="font-semibold text-amber-700">بانتظار التحقق: {formatMoney(pendingPaid)}</span>
               : remaining > 0 ? (
                 // A customer with credit (old balance «له», an advance): it pays what is left, no money moves.
                 mode === 'customer' && customer && customer.balance < -0.004
@@ -239,19 +306,31 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
                 <Pause className="size-5" /> تعليق الفاتورة
               </Button>
             )}
-            <Button block size="lg" variant="accent" loading={submit.isPending} onClick={confirmSale}>
-              <CheckCircle2 className="size-5" /> اعتماد الفاتورة
+            <Button block size="lg" variant="accent" loading={submit.isPending || saveQuote.isPending} onClick={() => void confirmSale()}>
+              {quote ? <><FileText className="size-5" /> حفظ عرض السعر</> : <><CheckCircle2 className="size-5" /> اعتماد الفاتورة</>}
             </Button>
           </div>
         </div>
       }>
       <div className="space-y-5">
+        {/* «هل الفاتورة عرض سعر؟»: off by default; a quote moves no stock and no money. */}
+        {!editing && !cart.fromQuote && (
+          <section className={cn('rounded-xl border p-3', quote ? 'border-brand-300 bg-brand-50' : 'border-line')}>
+            <Checkbox checked={quote} disabled={offline} onChange={(v) => { onQuote?.(v); if (v) setMode('customer'); setError(undefined); }}
+              label="عرض سعر (مش فاتورة)" />
+            <p className="text-xs leading-5 text-muted">
+              {offline ? 'عرض السعر يحتاج اتصالًا بالإنترنت.'
+                : quote ? 'لا يُخصم من المخزون ولا تُسجَّل فلوس ولا دين. تُحجز البضاعة للزبون حتى انتهاء صلاحية العرض، ويُطبع على A4.'
+                : 'علّمها لتحفظ الفاتورة كعرض سعر للزبون بدل البيع.'}
+            </p>
+          </section>
+        )}
         {/* Customer */}
         <section>
           <h3 className="mb-2 text-sm font-semibold text-muted">العميل</h3>
           <div className="mb-3 grid grid-cols-2 rounded-xl bg-black/5 p-1">
             {(['walkin', 'customer'] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
+              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} disabled={quote && m === 'walkin'}
                 className={cn('h-10 rounded-lg text-sm font-semibold', mode === m ? 'bg-surface shadow-sm' : 'text-muted')}>
                 {m === 'walkin' ? 'زبون نقدي' : 'عميل (اسم وجوال)'}
               </button>
@@ -341,8 +420,19 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
           </p>
         )}
 
+        {quote && (
+          <section className="grid grid-cols-[8rem_1fr] gap-3">
+            <Field label="صالح لمدة (يوم)" hint={Number.isInteger(Number(validDays)) && validDays !== '' ? `حتى ${formatDate(addDays(Number(validDays)))}` : undefined}>
+              {(id, h) => <Input id={id} aria-describedby={h} inputMode="numeric" className="ltr text-lg" value={validDays} onChange={(e) => setValidDays(e.target.value.replace(/[^0-9]/g, ''))} />}
+            </Field>
+            <Field label="ملاحظات على العرض (اختياري)">
+              {(id) => <TextArea id={id} rows={2} value={quoteNotes} maxLength={500} onChange={(e) => setQuoteNotes(e.target.value)} />}
+            </Field>
+          </section>
+        )}
+
         {/* Payment */}
-        <section>
+        {!quote && <section>
           <h3 className="mb-2 text-sm font-semibold text-muted">الدفع</h3>
           {!split ? (
             <div className="space-y-3">
@@ -408,10 +498,73 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
               </p>
             </div>
           )}
-        </section>
+        </section>}
       </div>
     </Sheet>
   );
+}
+
+/** Today + n days, as yyyy-mm-dd (local). */
+function addDays(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** After «حفظ عرض السعر»: its number, print it (A4), share it, or open it. */
+export function QuoteDoneSheet({ quote, onClose }: { quote: Quotation; onClose: () => void }) {
+  const navigate = useNavigate();
+  const settings = useStoreSettings();
+  const share = async () => {
+    const text = quotationText(quote, settings.data?.storeName);
+    if (navigator.share) {
+      try { await navigator.share({ title: `عرض سعر ${quote.number}`, text }); return; } catch { /* fall back */ }
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+  };
+  const short = quote.lines.filter((l) => l.shortage > 0);
+  return (
+    <Sheet open onClose={onClose} title="تم حفظ عرض السعر"
+      footer={
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" size="lg" onClick={() => navigate(`/quotations/${quote.id}?print=1`)}><Printer className="size-5" /> طباعة</Button>
+            <Button variant="outline" size="lg" onClick={() => void share()}><Share2 className="size-5" /> مشاركة</Button>
+          </div>
+          <Button block size="lg" onClick={onClose}><ShoppingCart className="size-5" /> بيع جديد</Button>
+        </div>
+      }>
+      <div className="py-2 text-center">
+        <FileText className="mx-auto size-14 text-brand-700" />
+        <p className="mt-2 text-sm text-muted">رقم عرض السعر</p>
+        <p className="ltr text-center text-xl font-bold">{quote.number}</p>
+        <p className="mt-1">{quote.customerName} · <span className="ltr inline-block">{quote.customerPhone}</span></p>
+        <p className="tabular mt-3 text-3xl font-bold">{formatMoney(quote.total)}</p>
+        <p className="mt-2 text-sm text-muted">صالح حتى {formatDate(quote.validUntil)}</p>
+        {short.length > 0 && (
+          <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+            المتاح لا يكفي: {short.map((l) => `«${l.productName}» ناقص ${formatQuantity(l.shortage)} ${l.baseUnitName}`).join('، ')}
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** The quote as text, to send on WhatsApp. */
+export function quotationText(q: Quotation, storeName?: string) {
+  return [
+    storeName ?? 'معرض قويدر',
+    `عرض سعر رقم ${q.number}`,
+    `إلى: ${q.customerName}`,
+    '',
+    ...q.lines.map((l) => `• ${l.productName}: ${formatQuantity(l.quantity)} ${l.unitName} × ${formatMoney(l.unitPrice)} = ${formatMoney(l.lineTotal)}`),
+    '',
+    q.lineDiscountTotal + q.invoiceDiscount > 0 ? `الخصم: ${formatMoney(q.lineDiscountTotal + q.invoiceDiscount)}` : null,
+    `الإجمالي: ${formatMoney(q.total)}`,
+    `صالح حتى: ${formatDate(q.validUntil)}`,
+    'هذا عرض سعر وليس فاتورة.',
+  ].filter((x) => x != null).join('\n');
 }
 
 /** Every non-cash payment is recorded as a transfer; the store setting decides whether it waits for verification. */
