@@ -9,7 +9,8 @@ using Qwader.Domain.Sales;
 
 namespace Qwader.Application.Customers;
 
-public sealed record CustomerListItemDto(int Id, string Code, string Name, string? Phone, decimal Balance, bool IsActive, bool IsWalkIn);
+/// <param name="IsSupplier">Linked to a supplier record: the same person sells to the store too («مورد كمان»).</param>
+public sealed record CustomerListItemDto(int Id, string Code, string Name, string? Phone, decimal Balance, bool IsActive, bool IsWalkIn, bool IsSupplier = false);
 
 public sealed record CustomerDto(
     int Id, string Code, string Name, string? Phone, string? Address, string? Notes, decimal Balance, bool IsActive, bool IsWalkIn,
@@ -30,7 +31,9 @@ public sealed class CustomerOldBalanceRequestValidator : AbstractValidator<Custo
     }
 }
 
-public sealed record SaveCustomerRequest(string Name, string? Phone, string? Address, string? Notes, bool IsActive = true, decimal OpeningBalance = 0);
+/// <param name="LinkSupplierId">On creation: the supplier this customer is (the same person), linked at once. Needs «ربط العميل بالمورد».</param>
+public sealed record SaveCustomerRequest(string Name, string? Phone, string? Address, string? Notes, bool IsActive = true, decimal OpeningBalance = 0,
+    int? LinkSupplierId = null);
 
 public sealed class CustomerListRequest : PagedRequest
 {
@@ -98,7 +101,8 @@ public sealed class CustomerService(
     IDocumentNumberGenerator numbers,
     ICustomerLedger ledger,
     IClock clock,
-    IAuditService audit) : ICustomerService
+    IAuditService audit,
+    ICurrentUser currentUser) : ICustomerService
 {
     public static readonly IReadOnlyDictionary<CustomerEntryType, string> EntryNames = new Dictionary<CustomerEntryType, string>
     {
@@ -128,7 +132,8 @@ public sealed class CustomerService(
         }
 
         return await query.OrderByDescending(c => c.IsWalkIn).ThenByDescending(c => c.Balance > 0).ThenBy(c => c.Name)
-            .Select(c => new CustomerListItemDto(c.Id, c.Code, c.Name, c.Phone, c.Balance, c.IsActive, c.IsWalkIn))
+            .Select(c => new CustomerListItemDto(c.Id, c.Code, c.Name, c.Phone, c.Balance, c.IsActive, c.IsWalkIn,
+                db.Suppliers.Any(s => s.CustomerId == c.Id)))
             .ToPagedAsync(request, ct);
     }
 
@@ -154,6 +159,19 @@ public sealed class CustomerService(
         if (request.OpeningBalance > 0)
             await ledger.PostAsync(customer.Id, CustomerEntryType.Opening, request.OpeningBalance, 0,
                 new LedgerSource("Customer", customer.Id, customer.Code, "دين سابق قبل استخدام النظام"), clock.UtcNow, ct);
+
+        // «هو نفسه المورد …»: linked in the same step.
+        if (request.LinkSupplierId is { } supplierId)
+        {
+            if (!currentUser.HasPermission(Domain.Identity.Permissions.PartiesOffset))
+                throw new ForbiddenException("ربط العميل بمورد يحتاج صلاحية «ربط العميل بالمورد والمقاصة بينهما»");
+            await db.LockRowAsync("Suppliers", supplierId, ct);
+            var supplier = await db.Suppliers.FirstOrDefaultAsync(s => s.Id == supplierId, ct) ?? throw new ValidationFailedException("linkSupplierId", "المورد غير موجود");
+            if (supplier.CustomerId is not null) throw new BusinessRuleException($"المورد «{supplier.Name}» مربوط بعميل من قبل");
+            supplier.CustomerId = customer.Id;
+            audit.Log("Party.Link", "Supplier", supplier.Id.ToString(), null,
+                new { CustomerId = customer.Id, customer.Code, CustomerName = customer.Name, Supplier = supplier.Code, SupplierName = supplier.Name, Created = "Customer" });
+        }
 
         audit.Log("Customer.Create", "Customer", customer.Id.ToString(), null, request);
         await db.SaveChangesAsync(ct);

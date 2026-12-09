@@ -17,7 +17,7 @@ import { Badge, Card, EmptyState, ErrorState, FilterChips, PageHeader, Paginatio
 import { InfoList, Stat, Tabs } from '@/components/ui/Layout';
 import { Sheet } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/Toast';
-import { PartyLinkCard } from '@/features/parties/PartyLinkCard';
+import { OtherSideMatches, PartyLinkCard } from '@/features/parties/PartyLinkCard';
 import { StatementView } from '@/components/finance/StatementView';
 import { useConfirm } from '@/components/ui/Confirm';
 import { cn } from '@/lib/cn';
@@ -70,7 +70,7 @@ export function SuppliersPage() {
               <li key={s.id}>
                 <Link to={`/suppliers/${s.id}`} className="flex items-center justify-between gap-3 rounded-card border border-line bg-surface p-4 hover:border-brand-200">
                   <div className="min-w-0">
-                    <p className="flex items-center gap-2 font-semibold"><span className="truncate">{s.name}</span>{!s.isActive && <Badge tone="danger">غير فعّال</Badge>}</p>
+                    <p className="flex items-center gap-2 font-semibold"><span className="truncate">{s.name}</span>{s.isCustomer && <Badge tone="brand">عميل كمان</Badge>}{!s.isActive && <Badge tone="danger">غير فعّال</Badge>}</p>
                     <p className="ltr text-sm text-muted">{s.phone ?? s.code}</p>
                   </div>
                   <div className="shrink-0 text-end">
@@ -109,7 +109,7 @@ export function SupplierSheet({ supplier, onClose }: { supplier: Supplier | null
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { register, control, handleSubmit, setError, formState: { errors, isDirty } } = useForm<FormInput, unknown, FormValues>({
+  const { register, control, handleSubmit, setError, watch, formState: { errors, isDirty } } = useForm<FormInput, unknown, FormValues>({
     resolver: zodResolver(schema),
     defaultValues: { name: supplier?.name ?? '', phone: supplier?.phone ?? '', address: supplier?.address ?? '', notes: supplier?.notes ?? '', isActive: supplier?.isActive ?? true, openingBalance: '' },
   });
@@ -117,12 +117,14 @@ export function SupplierSheet({ supplier, onClose }: { supplier: Supplier | null
   // The balance: owed to the supplier, or paid to them ahead for goods not arrived yet — before the system (no account moves)
   // or after it (a payment voucher from an account, on its day).
   const [advance, setAdvance] = useState(false);
+  // «هو نفسه العميل …»: linked as it is saved.
+  const [linkCustomerId, setLinkCustomerId] = useState<number | null>(null);
   const timing = useAdvanceTiming();
   const save = useMutation({
     mutationFn: async (v: FormValues) => {
       const fromAccount = !supplier && advance && timing.when === 'after' && (v.openingBalance ?? 0) > 0;
       const input = { name: v.name, phone: blankToNull(v.phone), address: blankToNull(v.address), notes: blankToNull(v.notes), isActive: v.isActive,
-        openingBalance: fromAccount ? 0 : v.openingBalance ?? 0, openingIsAdvance: advance };
+        openingBalance: fromAccount ? 0 : v.openingBalance ?? 0, openingIsAdvance: advance, linkCustomerId: supplier ? null : linkCustomerId };
       if (supplier) return { saved: await suppliersApi.update(supplier.id, input), paymentError: null };
       const saved = await suppliersApi.create(input);
       if (!fromAccount) return { saved, paymentError: null };
@@ -136,7 +138,7 @@ export function SupplierSheet({ supplier, onClose }: { supplier: Supplier | null
       }
     },
     onSuccess: ({ saved, paymentError }) => {
-      for (const k of ['suppliers', 'accounts', 'payment-vouchers', 'balance-sheet']) void queryClient.invalidateQueries({ queryKey: [k] });
+      for (const k of ['suppliers', 'customers', 'party-link', 'accounts', 'payment-vouchers', 'balance-sheet']) void queryClient.invalidateQueries({ queryKey: [k] });
       queryClient.setQueryData(['supplier', saved.id], saved);
       if (paymentError) toast.error(`أُضيف المورد، لكن لم تُسجَّل الدفعة المقدمة: ${paymentError}. سجّلها من صفحته («رصيد سابق / دفعة مقدمة»).`);
       else toast.success(supplier ? 'تم حفظ بيانات المورد' : 'تمت إضافة المورد');
@@ -163,6 +165,7 @@ export function SupplierSheet({ supplier, onClose }: { supplier: Supplier | null
         <Field label="رقم الجوال" error={errors.phone?.message}>
           {(id, d) => <Input id={id} aria-describedby={d} type="tel" inputMode="tel" className="ltr" {...register('phone')} />}
         </Field>
+        {!supplier && <OtherSideMatches of="customers" name={watch('name') ?? ''} phone={watch('phone') ?? ''} value={linkCustomerId} onChange={setLinkCustomerId} />}
         <Field label="العنوان" error={errors.address?.message}>{(id) => <Input id={id} {...register('address')} />}</Field>
         {!supplier && (
           <div className="space-y-2">

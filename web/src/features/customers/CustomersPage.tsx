@@ -18,7 +18,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/Toast';
 import { AccountChips } from '@/components/finance/FinanceBits';
 import { StatementView } from '@/components/finance/StatementView';
-import { PartyLinkCard } from '@/features/parties/PartyLinkCard';
+import { OtherSideMatches, PartyLinkCard } from '@/features/parties/PartyLinkCard';
 import { useConfirm } from '@/components/ui/Confirm';
 import { cn } from '@/lib/cn';
 import { applyServerErrors, blankToNull, errorMessage } from '@/lib/forms';
@@ -64,7 +64,7 @@ export function CustomersPage() {
               <li key={c.id}>
                 <Link to={`/customers/${c.id}`} className="flex items-center justify-between gap-3 rounded-card border border-line bg-surface p-4 hover:border-brand-200">
                   <div className="min-w-0">
-                    <p className="flex items-center gap-2 font-semibold"><span className="truncate">{c.name}</span>{!c.isActive && <Badge tone="danger">غير فعّال</Badge>}</p>
+                    <p className="flex items-center gap-2 font-semibold"><span className="truncate">{c.name}</span>{c.isSupplier && <Badge tone="brand">مورد كمان</Badge>}{!c.isActive && <Badge tone="danger">غير فعّال</Badge>}</p>
                     <p className="ltr text-start text-sm text-muted">{c.code}{c.phone && ` · ${c.phone}`}</p>
                   </div>
                   {c.balance !== 0 && (
@@ -103,17 +103,20 @@ function CustomerSheet({ customer, onClose }: { customer: Customer | null; onClo
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { register, control, handleSubmit, setError, formState: { errors, isDirty } } = useForm<FormInput, unknown, FormValues>({
+  const { register, control, handleSubmit, setError, watch, formState: { errors, isDirty } } = useForm<FormInput, unknown, FormValues>({
     resolver: zodResolver(schema),
     defaultValues: { name: customer?.name ?? '', phone: customer?.phone ?? '', address: customer?.address ?? '', notes: customer?.notes ?? '', isActive: customer?.isActive ?? true, openingBalance: '' },
   });
+  // «هو نفسه المورد …»: linked as it is saved.
+  const [linkSupplierId, setLinkSupplierId] = useState<number | null>(null);
   const save = useMutation({
     mutationFn: (v: FormValues) => {
-      const input = { name: v.name, phone: blankToNull(v.phone), address: blankToNull(v.address), notes: blankToNull(v.notes), isActive: v.isActive, openingBalance: v.openingBalance ?? 0 };
+      const input = { name: v.name, phone: blankToNull(v.phone), address: blankToNull(v.address), notes: blankToNull(v.notes), isActive: v.isActive, openingBalance: v.openingBalance ?? 0,
+        linkSupplierId: customer ? null : linkSupplierId };
       return customer ? customersApi.update(customer.id, input) : customersApi.create(input);
     },
     onSuccess: (saved) => {
-      void queryClient.invalidateQueries({ queryKey: ['customers'] });
+      for (const k of ['customers', 'suppliers', 'party-link']) void queryClient.invalidateQueries({ queryKey: [k] });
       queryClient.setQueryData(['customer', saved.id], saved);
       toast.success(customer ? 'تم حفظ بيانات العميل' : 'تمت إضافة العميل');
       onClose();
@@ -136,6 +139,7 @@ function CustomerSheet({ customer, onClose }: { customer: Customer | null; onClo
         <Field label="رقم الجوال" error={errors.phone?.message}>
           {(id, d) => <Input id={id} aria-describedby={d} type="tel" inputMode="tel" className="ltr" invalid={!!errors.phone} {...register('phone')} />}
         </Field>
+        {!customer && <OtherSideMatches of="suppliers" name={watch('name') ?? ''} phone={watch('phone') ?? ''} value={linkSupplierId} onChange={setLinkSupplierId} />}
         <Field label="العنوان" error={errors.address?.message}>{(id) => <Input id={id} {...register('address')} />}</Field>
         {!customer && (
           <Field label="دين سابق على العميل" error={errors.openingBalance?.message} hint="المبلغ المستحق عليه قبل بدء استخدام النظام">

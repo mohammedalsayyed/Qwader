@@ -108,6 +108,37 @@ public sealed class PartyOffsetTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Adding_a_supplier_finds_the_customer_by_phone_and_links_them_and_the_reverse()
+    {
+        var s = await SetupAsync();
+        var matches = await (await s.Admin.GetAsync($"/api/parties/matches?of=customers&phone={s.Customer.Phone}&name=x")).ReadAsync<List<PartyCandidateDto>>();
+        matches.Should().ContainSingle(m => m.Id == s.Customer.Id && !m.Linked);
+
+        var supplier = await (await s.Admin.PostAsJsonAsync("/api/suppliers",
+            new SaveSupplierRequest(s.Customer.Name, s.Customer.Phone, null, null, true, 120, LinkCustomerId: s.Customer.Id))).ReadAsync<SupplierDto>();
+        var link = await (await s.Admin.GetAsync($"/api/parties/customer/{s.Customer.Id}")).ReadAsync<PartyLinkDto>();
+        (link.SupplierId, link.SupplierBalance).Should().Be((supplier.Id, 120m));
+        (await s.Admin.GetAsync($"/api/parties/matches?of=customers&phone={s.Customer.Phone}")).ReadAsync<List<PartyCandidateDto>>().Result
+            .Single(m => m.Id == s.Customer.Id).Linked.Should().BeTrue();
+        // The lists show who is both.
+        (await (await s.Admin.GetAsync($"/api/suppliers?search={s.Customer.Phone}")).ReadAsync<Application.Common.PagedResult<SupplierListItemDto>>())
+            .Items.Single(x => x.Id == supplier.Id).IsCustomer.Should().BeTrue();
+        (await (await s.Admin.GetAsync($"/api/customers?search={s.Customer.Phone}")).ReadAsync<Application.Common.PagedResult<CustomerListItemDto>>())
+            .Items.Single(x => x.Id == s.Customer.Id).IsSupplier.Should().BeTrue();
+        // A second supplier cannot take the same customer.
+        (await s.Admin.PostAsJsonAsync("/api/suppliers", new SaveSupplierRequest(TestData.Unique("مورد ثاني"), null, null, null, LinkCustomerId: s.Customer.Id)))
+            .IsSuccessStatusCode.Should().BeFalse();
+
+        // The reverse: a customer added as the supplier it is.
+        var other = await (await s.Admin.PostAsJsonAsync("/api/suppliers", new SaveSupplierRequest(TestData.Unique("مورد يشتري"), null, null, null))).ReadAsync<SupplierDto>();
+        (await (await s.Admin.GetAsync($"/api/parties/matches?of=suppliers&name={Uri.EscapeDataString(other.Name)}")).ReadAsync<List<PartyCandidateDto>>())
+            .Should().Contain(m => m.Id == other.Id);
+        var customer = await (await s.Admin.PostAsJsonAsync("/api/customers",
+            new SaveCustomerRequest(other.Name, $"059{Random.Shared.Next(1000000, 9999999)}", null, null, LinkSupplierId: other.Id))).ReadAsync<CustomerDto>();
+        (await (await s.Admin.GetAsync($"/api/parties/supplier/{other.Id}")).ReadAsync<PartyLinkDto>()).CustomerId.Should().Be(customer.Id);
+    }
+
+    [Fact]
     public async Task The_shop_manager_can_offset_and_a_seller_cannot()
     {
         var admin = await factory.LoginAsync();

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, Link2, Plus, Unlink } from 'lucide-react';
 import { partiesApi, type PartyLink, type PartyOffset } from '@/api/finance';
 import { customersApi, type CustomerListItem } from '@/api/sales';
@@ -17,7 +17,7 @@ import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatMoney, localToday } from '@/lib/format';
-import { useIdempotencyKey } from '@/lib/hooks';
+import { useDebouncedValue, useIdempotencyKey } from '@/lib/hooks';
 import { parseNumber } from '@/lib/numbers';
 
 type Kind = 'customer' | 'supplier';
@@ -298,5 +298,49 @@ function LinkSheet({ kind, id, name, link, onClose }: { kind: Kind; id: number; 
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * While adding a supplier (of = customers) or a customer (of = suppliers): the same person may already be on the other side —
+ * same phone, or a name that contains what was typed. With the permission, «هو نفسه» links the new record to it as it is saved;
+ * without it, a note only, so the person is not added twice by mistake.
+ */
+export function OtherSideMatches({ of, name, phone, value, onChange }: {
+  of: 'customers' | 'suppliers'; name: string; phone: string; value: number | null; onChange: (id: number | null) => void;
+}) {
+  const { can } = useAuth();
+  const manage = can(P.PartiesOffset);
+  const q = useDebouncedValue({ name: name.trim(), phone: phone.trim() }, 350);
+  const query = useQuery({
+    queryKey: ['party-matches', of, q.name, q.phone],
+    queryFn: () => partiesApi.matches(of, q.name, q.phone),
+    enabled: q.name.length >= 3 || q.phone.replace(/\D/g, '').length >= 7,
+    placeholderData: keepPreviousData,
+  });
+  const matches = query.data ?? [];
+  if (!query.isFetched || matches.length === 0) return null;
+  const kind = of === 'customers' ? 'عميل' : 'مورد';
+  return (
+    <div className="space-y-2 rounded-control border border-brand-200 bg-brand-50 p-3 text-sm">
+      <p className="font-semibold">موجود عندك ك{kind}{matches.length > 1 ? ' (أسماء مشابهة)' : ''}:</p>
+      {matches.map((m) => (
+        <div key={m.id} className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {m.name} <span className="ltr text-xs text-muted">{m.code}{m.phone && ` · ${m.phone}`}</span>
+            {m.balance !== 0 && <span className="ms-1 text-xs text-muted">— {of === 'customers' ? (m.balance > 0 ? 'عليه' : 'له') : (m.balance > 0 ? 'علينا له' : 'لنا عنده')} {formatMoney(Math.abs(m.balance))}</span>}
+          </span>
+          {m.linked ? <Badge tone="neutral">مربوط من قبل</Badge>
+            : manage && (
+              <label className={cn('flex min-h-9 cursor-pointer items-center gap-2 rounded-control border px-2.5 font-semibold',
+                value === m.id ? 'border-brand-600 bg-surface text-brand-700' : 'border-line bg-surface')}>
+                <input type="checkbox" className="size-4" checked={value === m.id} onChange={(e) => onChange(e.target.checked ? m.id : null)} />
+                هو نفسه: اربطه بهذا ال{kind}
+              </label>
+            )}
+        </div>
+      ))}
+      {!manage && <p className="text-xs text-muted">إذا كان نفس الشخص، يربطهما من يملك صلاحية «ربط العميل بالمورد».</p>}
+    </div>
   );
 }
