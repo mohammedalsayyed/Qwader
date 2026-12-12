@@ -137,6 +137,10 @@ public sealed class ExpensesController(IVoucherService vouchers) : ControllerBas
     [HttpPost]
     public Task<ExpenseDto> Create(CreateExpenseRequest request, CancellationToken ct) => vouchers.CreateExpenseAsync(request, ct);
 
+    /// <summary>«تعديل»: voids it and records the corrected one, together.</summary>
+    [HttpPost("{id:int}/replace")]
+    public Task<ExpenseDto> Replace(int id, CreateExpenseRequest request, CancellationToken ct) => vouchers.ReplaceExpenseAsync(id, request, ct);
+
     [HttpPost("{id:int}/void")]
     [HasPermission(Permissions.VouchersVoid, Permissions.ExpensesManage)]
     public Task<ExpenseDto> Void(int id, VoidDocumentRequest request, CancellationToken ct) => vouchers.VoidExpenseAsync(id, request, ct);

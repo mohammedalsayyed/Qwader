@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Truck } from 'lucide-react';
-import { expensesApi } from '@/api/finance';
+import { Pencil, Plus, Truck } from 'lucide-react';
+import { expensesApi, type ExpenseItem } from '@/api/finance';
 import { useAuth } from '@/auth/AuthProvider';
 import { P } from '@/auth/permissions';
 import { Button } from '@/components/ui/Button';
@@ -18,6 +18,7 @@ import { formatDate, formatMoney } from '@/lib/format';
 export function InvoiceExpenses({ invoice, canAdd }: { invoice: ExpenseInvoice; canAdd: boolean }) {
   const { can } = useAuth();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<ExpenseItem | null>(null);
   const allowed = can(P.ExpensesManage);
   const query = useQuery({
     queryKey: ['expenses', 'invoice', invoice.kind, invoice.id],
@@ -45,9 +46,12 @@ export function InvoiceExpenses({ invoice, canAdd }: { invoice: ExpenseInvoice; 
                 <p className="text-xs text-muted">
                   {formatDate(e.date)} · {e.accountName} · <Link to={`/payments/${e.paymentVoucherId}`} className="ltr inline-block text-brand-700 underline">{e.paymentVoucherNumber}</Link>
                 </p>
-                {e.status === 'Voided' && <Badge tone="danger">ملغى</Badge>}
+                {e.status === 'Voided' && <p className="text-xs text-muted"><Badge tone="danger">ملغى</Badge> {e.voidReason}</p>}
               </div>
-              <span className={cn('tabular shrink-0 font-semibold', e.status === 'Voided' && 'text-muted line-through')}>{formatMoney(e.amount)}</span>
+              <div className="flex shrink-0 flex-col items-end">
+                <span className={cn('tabular font-semibold', e.status === 'Voided' && 'text-muted line-through')}>{formatMoney(e.amount)}</span>
+                {e.status === 'Posted' && <button type="button" onClick={() => setEditing(e)} className="flex h-9 items-center gap-1 text-xs font-semibold text-brand-700"><Pencil className="size-3.5" /> تعديل</button>}
+              </div>
             </li>
           ))}
         </ul>
@@ -57,6 +61,7 @@ export function InvoiceExpenses({ invoice, canAdd }: { invoice: ExpenseInvoice; 
         </p>
       )}
       {canAdd && <Button variant="outline" onClick={() => setAdding(true)}><Plus className="size-4" /> سند صرف لهذه الفاتورة</Button>}
+      {editing && <NewExpenseSheet expense={editing} onClose={() => setEditing(null)} />}
       {adding && <NewExpenseSheet invoice={invoice} onClose={() => setAdding(false)} />}
     </Card>
   );

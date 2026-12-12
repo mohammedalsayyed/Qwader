@@ -175,6 +175,14 @@ export interface ExpenseItem {
   purchaseInvoiceNumber?: string | null;
   saleInvoiceId?: number | null;
   saleInvoiceNumber?: string | null;
+  /** Why it was voided (an edit says which expense took its place). */
+  voidReason?: string | null;
+}
+
+export interface ExpenseInput {
+  idempotencyKey: string; expenseCategoryId: number; description: string; amount: number; financialAccountId: number; date?: string | null; attachmentFileId?: string | null;
+  /** A cost of this purchase invoice (transport…) or this sale invoice (delivery, packaging…). */
+  purchaseInvoiceId?: number | null; saleInvoiceId?: number | null;
 }
 
 export interface ExpenseCategory {
@@ -265,12 +273,9 @@ export const paymentsApi = {
 
 export const expensesApi = {
   list: (params: VoucherListParams) => api<PagedResult<ExpenseItem>>('/expenses', { query: { ...params } }),
-  create: (input: {
-    idempotencyKey: string; expenseCategoryId: number; description: string; amount: number; financialAccountId: number; date?: string | null; attachmentFileId?: string | null;
-    /** A cost of this purchase invoice (transport…) or this sale invoice (delivery, packaging…). */
-    purchaseInvoiceId?: number | null; saleInvoiceId?: number | null;
-  }) =>
-    api<ExpenseItem>('/expenses', { method: 'POST', body: input }),
+  create: (input: ExpenseInput) => api<ExpenseItem>('/expenses', { method: 'POST', body: input }),
+  /** «تعديل»: the old one is voided and the corrected one recorded, together. */
+  replace: (id: number, input: ExpenseInput) => api<ExpenseItem>(`/expenses/${id}/replace`, { method: 'POST', body: input }),
   void: (id: number, reason: string) => api<ExpenseItem>(`/expenses/${id}/void`, { method: 'POST', body: { reason } }),
   categories: () => api<ExpenseCategory[]>('/expenses/categories'),
   saveCategory: (id: number | null, input: { name: string; isActive: boolean }) =>

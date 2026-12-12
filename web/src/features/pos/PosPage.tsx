@@ -21,14 +21,14 @@ import { useDebouncedValue } from '@/lib/hooks';
 import { parseNumber, round2, round3 } from '@/lib/numbers';
 import { useLookups } from '@/lib/queries';
 import { applyOfflineChanges, findByCode, searchProducts, snapshotAge, useOfflineState } from '@/lib/offline';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, localDay } from '@/lib/format';
 import { cartTotals, floorPrice, lineTotal, tierPrice, toCartProduct, unitChoices, useCart, type CartLine, type HeldCart } from './cart';
 import { useIsOffline } from './OfflineSales';
 import { CheckoutSheet, QuoteDoneSheet, SaleDoneSheet } from './CheckoutSheet';
 import { BarcodeScannerSheet, ScanButton } from '@/components/ui/BarcodeScanner';
 
 export function PosPage() {
-  const { cart, add, update, remove, changeUnit, setTier, reset, startEdit, startFromQuote, setQuote, held, hold, resume, dropHeld, renameHeld, setCustomer } = useCart();
+  const { cart, add, update, remove, changeUnit, setTier, reset, startEdit, startFromQuote, setQuote, held, hold, resume, dropHeld, renameHeld, setCustomer, setDate } = useCart();
   const [params, setParams] = useSearchParams();
   const [loadingEdit, setLoadingEdit] = useState(false);
   const units = useLookups().data?.units; // loads accounts early too, so checkout opens instantly
@@ -155,6 +155,7 @@ export function PosPage() {
         startEdit(sale.priceTier, {
           saleId: sale.id,
           number: sale.number,
+          day: localDay(sale.date),
           invoiceDiscount: sale.invoiceDiscount,
           // Their balance without this invoice's own debt (it goes when the edit is saved).
           customer: customer && { id: customer.id, name: customer.name, phone: customer.phone, code: customer.code, balance: round2(customer.balance - sale.remaining) },
@@ -494,6 +495,7 @@ export function PosPage() {
         <CheckoutSheet cart={cart} subtotal={totals.subtotal} lineDiscounts={totals.lineDiscounts} offline={offline} canSellOffline={!!snapshot && age.usable}
           onClose={() => setCheckout(false)}
           onCustomer={setCustomer}
+          onDate={setDate}
           onQuote={setQuote}
           onQuoteDone={(quote) => { setCheckout(false); reset(); setQ(''); setQuoteDone(quote); }}
           onHold={() => {

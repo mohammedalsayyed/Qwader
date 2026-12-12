@@ -117,8 +117,14 @@ public sealed class BalanceSheetService(IAppDbContext db, ICurrentUser currentUs
 
         // ---------------------------------------------------------------- stock
         var lastIds = db.StockMovements.Where(m => m.OccurredAt < end).GroupBy(m => new { m.ProductId, m.WarehouseId }).Select(g => g.Max(m => m.Id));
-        var inventory = CostMath.RoundMoney(await db.StockMovements.AsNoTracking().Where(m => lastIds.Contains(m.Id))
-            .SumAsync(m => (decimal?)(m.BalanceAfter * m.AverageCostAfter), ct) ?? 0);
+        // The quantity is what moved up to that day, not the last row's balance: a sale recorded today and dated on an earlier day
+        // carries today's balance, which already counts what moved on the days between.
+        var quantities = await db.StockMovements.AsNoTracking().Where(m => m.OccurredAt < end)
+            .GroupBy(m => new { m.ProductId, m.WarehouseId }).Select(g => new { g.Key, Quantity = g.Sum(m => m.Quantity) })
+            .ToDictionaryAsync(g => (g.Key.ProductId, g.Key.WarehouseId), g => g.Quantity, ct);
+        var lastCosts = await db.StockMovements.AsNoTracking().Where(m => lastIds.Contains(m.Id))
+            .Select(m => new { m.ProductId, m.WarehouseId, m.AverageCostAfter }).ToListAsync(ct);
+        var inventory = CostMath.RoundMoney(lastCosts.Sum(m => quantities.GetValueOrDefault((m.ProductId, m.WarehouseId)) * m.AverageCostAfter));
         var movements = await db.StockMovements.AsNoTracking().Where(m => m.OccurredAt < end)
             .GroupBy(m => new { m.Type, ThisYear = m.OccurredAt >= yearStartUtc })
             .Select(g => new
@@ -163,10 +169,13 @@ public sealed class BalanceSheetService(IAppDbContext db, ICurrentUser currentUs
 
         // ---------------------------------------------------------------- profit (cumulative and this year)
         // A sale counts from when its money and goods moved: an edited invoice keeps its old day for the reports by day, but its
-        // payments, debt and stock were recorded on the day of the edit (CreatedAt) — counted on its old day, the sheet would show it
-        // sold without its money on the days between. A sale made without internet moved on the moment it was sold (its Date).
+        // payments, debt and stock were recorded on the day of the edit — counted on its old day, the sheet would show it sold
+        // without its money on the days between. Its goods' movement says when: the moment it was saved, or the earlier day the
+        // seller dated it on. A sale made without internet moved on the moment it was sold (its Date).
         var invoices = await db.SaleInvoices.AsNoTracking()
-            .Select(s => new { s.Total, s.Status, s.VoidedAt, Posted = s.SoldOffline ? s.Date : s.CreatedAt })
+            .Select(s => new { s.Total, s.Status, s.VoidedAt, Posted = s.SoldOffline ? s.Date
+                : db.StockMovements.Where(m => m.SourceType == "SaleInvoice" && m.SourceId == s.Id && m.Type == StockMovementType.Sale)
+                    .Min(m => (DateTime?)m.OccurredAt) ?? s.CreatedAt })
             .Where(s => s.Posted < end && (s.Status != SaleStatus.Voided || s.VoidedAt >= end))
             .GroupBy(s => s.Posted >= yearStartUtc).Select(g => new { ThisYear = g.Key, Total = g.Sum(s => s.Total) }).ToListAsync(ct);
         var returns = await db.SaleReturns.IgnoreQueryFilters().AsNoTracking()

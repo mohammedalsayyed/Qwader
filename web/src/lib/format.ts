@@ -51,5 +51,10 @@ export function formatDateTime(value: string | Date | null | undefined): string 
 
 /** Today's date in Palestine as yyyy-mm-dd (for date inputs and report filters). */
 export function localToday(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(new Date());
+  return localDay(new Date());
+}
+
+/** The day of a moment in Palestine as yyyy-mm-dd (a document's date, for a date input). */
+export function localDay(value: string | Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(new Date(value));
 }
