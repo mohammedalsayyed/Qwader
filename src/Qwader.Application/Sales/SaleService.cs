@@ -307,8 +307,25 @@ public sealed class SaleService(
         var now = clock.UtcNow;
         if (request.SoldOfflineAt is { } soldAt)
             now = new[] { new[] { soldAt.ToUniversalTime(), now.AddDays(-7) }.Max(), now }.Min();
+        var recordedAt = now;
+        // The seller's own day («تاريخ الفاتورة»), when it is not today (an edit: not the day the invoice already has): the
+        // invoice, its stock, its money and the debt are all dated on it.
+        var usualDay = DateOnly.FromDateTime(clock.ToLocal(replacing?.Date ?? now));
+        var dated = request.Date is { } day && day != usualDay;
+        if (dated)
+        {
+            try
+            {
+                now = await DocumentDates.ToUtcAsync(request.Date, clock, db, ct);
+            }
+            catch (ValidationFailedException) when (offline)
+            {
+                dated = false;
+                review.Add($"التاريخ المختار ({request.Date:yyyy-MM-dd}) غير مقبول؛ سُجّلت بتاريخ البيع");
+            }
+        }
         // An edited invoice stays on its day (reports by day keep it where it was sold); its movements are dated now.
-        var invoiceDate = replacing?.Date ?? now;
+        var invoiceDate = dated ? now : replacing?.Date ?? now;
         var invoice = new SaleInvoice
         {
             Number = await numbers.NextAsync(DocumentType.SaleInvoice, ct),
@@ -351,7 +368,7 @@ public sealed class SaleService(
         {
             // Stock and cost stay in the base unit: a dozen takes 12 pieces and costs 12 × the piece's cost.
             var posting = await inventory.IssueAsync(new StockEntry(line.ProductId, invoice.WarehouseId, line.Quantity * line.UnitFactor, StockMovementType.Sale,
-                "SaleInvoice", invoice.Id, invoice.Number), ct: ct, allowNegative: offline);
+                "SaleInvoice", invoice.Id, invoice.Number, null, dated ? now : null), ct: ct, allowNegative: offline);
             line.UnitCost = posting.UnitCost * line.UnitFactor;
             if (posting.BalanceAfter < 0)
                 review.Add($"«{line.ProductName}»: بيعت {line.Quantity:0.###}{(line.UnitName is null ? "" : " " + line.UnitName)} والمخزون لم يكفِ (الرصيد الآن {posting.BalanceAfter:0.###})");
@@ -368,7 +385,7 @@ public sealed class SaleService(
             if (quote.Status == QuotationStatus.Converted) throw new BusinessRuleException($"عرض السعر {quote.Number} تحوّل لفاتورة من قبل");
             quote.Status = QuotationStatus.Converted;
             quote.SaleInvoiceId = invoice.Id;
-            quote.ConvertedAt = now;
+            quote.ConvertedAt = recordedAt;
             audit.Log("Quotation.Convert", "Quotation", quote.Id.ToString(), null, new { quote.Number, Invoice = invoice.Number, invoice.Total });
         }
         if (!offline)
@@ -400,7 +417,7 @@ public sealed class SaleService(
             // Only what the seller approved themselves: reviewed now, by them. Anything else waits for a manager.
             if (review.Count == 0)
             {
-                invoice.ReviewedAt = now;
+                invoice.ReviewedAt = recordedAt;
                 invoice.ReviewedById = currentUser.UserId;
             }
         }
@@ -443,6 +460,7 @@ public sealed class SaleService(
                 carry.Remove(same);
                 same.SaleInvoiceId = invoice.Id;
                 same.CustomerId = customer.IsWalkIn ? null : customer.Id;
+                if (dated) same.TransferDate = now;
                 if (pending)
                 {
                     same.Status = Domain.Finance.TransferStatus.Pending;
@@ -453,7 +471,7 @@ public sealed class SaleService(
                 continue;
             }
             await transfers.AddForSaleAsync(invoice.Id, customer.IsWalkIn ? null : customer.Id, invoice.CustomerName, invoice.CustomerPhone,
-                p.AccountId, p.Amount, p.Reference, confirmed: !pending, ct);
+                p.AccountId, p.Amount, p.Reference, confirmed: !pending, ct, dated ? now : null);
         }
 
         idempotency.Record(request.IdempotencyKey, CreateOperation, "SaleInvoice", invoice.Id.ToString());
@@ -461,6 +479,8 @@ public sealed class SaleService(
         {
             invoice.Number, invoice.CustomerName, invoice.Total, Paid = invoice.PaidAmount, Discounts = invoice.LineDiscountTotal + invoice.InvoiceDiscount,
             Payments = payments.Select(p => new { p.Input.AccountId, p.Input.Amount, p.Pending }), invoice.SoldOffline,
+            // Only when the seller chose another day than today.
+            Date = dated ? request.Date : null,
         });
         // Its own line in the audit log, so an over-limit discount is found without opening every invoice.
         if (discountOverLimit is { } d)
@@ -499,7 +519,9 @@ public sealed class SaleService(
         // An edited invoice is one notification «تعديل الفاتورة» (no separate «إلغاء» for the one it replaces); the rest reads the same,
         // with the new invoice's number only.
         var head = replacedNumber is null ? "بيع جديد" : "تعديل الفاتورة";
-        var number = invoice.Number;
+        // A sale dated on another day says so.
+        var day = DateOnly.FromDateTime(clock.ToLocal(invoice.Date));
+        var number = invoice.Number + (day == clock.LocalToday ? "" : $" (بتاريخ {day:yyyy-MM-dd})");
         var seller = await db.Users.Where(u => u.Id == invoice.SalespersonId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
         var accountIds = payments.Select(p => p.AccountId).Distinct().ToList();
         var accountNames = await db.FinancialAccounts.AsNoTracking().Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Name, ct);
@@ -1057,7 +1079,8 @@ public sealed class SaleService(
     /// <summary>
     /// Edits a sale: in one transaction the invoice is voided (goods back, money back out of the accounts it went into, the
     /// customer's debt off) and a new invoice is made from <paramref name="request"/> under every rule of a new sale (stock,
-    /// prices, discounts, payments). Either both happen or neither. The new one keeps the old one's day and salesperson.
+    /// prices, discounts, payments). Either both happen or neither. The new one keeps the old one's salesperson, and its day
+    /// unless the request gives another: then the old one is undone on the day it was recorded, so each day's totals are right.
     /// </summary>
     public async Task<SaleDetailDto> ReplaceAsync(int id, CreateSaleRequest request, CancellationToken ct = default)
     {
@@ -1076,14 +1099,22 @@ public sealed class SaleService(
         if (original.CollectedAmount > 0)
             throw new BusinessRuleException("دُفع على هذه الفاتورة بعد البيع (سند قبض أو حوالة)؛ لا تُعدَّل. ألغِها وأنشئ فاتورة جديدة إن لزم");
 
-        await VoidCoreAsync(id, new VoidRequest("تعديل الفاتورة"), notify: false, ct);
+        DateOnly? undoneOn = null;
+        if (request.Date is { } newDay && newDay != DateOnly.FromDateTime(clock.ToLocal(original.Date)))
+        {
+            // The day its goods and money were recorded: the invoice's own, or later if it came from an edit or was restored.
+            var recorded = await db.StockMovements.Where(m => m.SourceType == "SaleInvoice" && m.SourceId == id && m.Quantity < 0)
+                .MaxAsync(m => (DateTime?)m.OccurredAt, ct) ?? original.Date;
+            undoneOn = DateOnly.FromDateTime(clock.ToLocal(new[] { recorded, original.RestoredAt ?? original.Date }.Max()));
+        }
+        await VoidCoreAsync(id, new VoidRequest("تعديل الفاتورة", undoneOn), notify: false, ct);
         var created = await CreateCoreAsync(request, original, ct);
 
         var old = await db.SaleInvoices.FirstAsync(s => s.Id == id, ct);
         old.VoidReason = $"تعديل الفاتورة — بدلها {created.Number}";
         // Its costs (delivery, packaging…) belong to the sale, which is now the new invoice.
         await db.Expenses.Where(e => e.SaleInvoiceId == id).ExecuteUpdateAsync(s => s.SetProperty(e => e.SaleInvoiceId, created.Id), ct);
-        audit.Log("Sale.Edit", "SaleInvoice", created.Id.ToString(), new { original.Number, original.Total }, new { created.Number, created.Total });
+        audit.Log("Sale.Edit", "SaleInvoice", created.Id.ToString(), new { original.Number, original.Total, original.Date }, new { created.Number, created.Total, created.Date });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await GetAsync(created.Id, CancellationToken.None);

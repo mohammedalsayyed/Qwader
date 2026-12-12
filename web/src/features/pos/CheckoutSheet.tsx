@@ -13,7 +13,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { useConfirm } from '@/components/ui/Confirm';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
-import { formatDate, formatMoney, formatQuantity } from '@/lib/format';
+import { formatDate, formatMoney, formatQuantity, localToday } from '@/lib/format';
 import { parseNumber, round2 } from '@/lib/numbers';
 import { useDebouncedValue, useUnsavedChangesWarning } from '@/lib/hooks';
 import { useLookups, useStoreSettings } from '@/lib/queries';
@@ -29,7 +29,7 @@ interface PaymentRow {
   reference: string;
 }
 
-export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, canSellOffline = false, onClose, onDone, onCustomer, onHold, onQuote, onQuoteDone }: {
+export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, canSellOffline = false, onClose, onDone, onCustomer, onDate, onHold, onQuote, onQuoteDone }: {
   cart: Cart;
   subtotal: number;
   /** Discounts already given on lines; with `subtotal` they make the gross the discount limit is measured against. */
@@ -42,6 +42,8 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
   onDone: (sale: Sale, change: number) => void;
   /** The customer as typed or chosen, kept with the invoice. */
   onCustomer?: (customer: CartCustomer) => void;
+  /** «تاريخ الفاتورة» chosen by the seller (null: today, or the edited invoice's own day), kept with the invoice. */
+  onDate?: (date: string | null) => void;
   /** «تعليق الفاتورة»: puts the invoice aside, with its customer. */
   onHold?: () => void;
   /** The «عرض سعر» box: the invoice becomes a quote (or a sale again). */
@@ -131,6 +133,10 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
     ? editing!.payments.map((p) => ({ key: crypto.randomUUID(), accountId: String(p.accountId), amount: String(p.amount), reference: p.reference ?? '' }))
     : []);
   const [error, setError] = useState<string>();
+  // The day of the sale and its payment: today, or the edited invoice's own day, until the seller chooses another.
+  const today = localToday();
+  const usualDay = editing?.day ?? today;
+  const saleDay = cart.date ?? usualDay;
 
   const discountN = parseNumber(discount) ?? 0;
   // The invoice is what the discount box leaves: nothing more comes off by itself.
@@ -172,6 +178,8 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
     lines: cart.lines.map((l) => ({ productId: l.productId, quantity: l.quantity, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, productUnitId: l.productUnitId })),
     payments,
     quotationId: cart.fromQuote?.id ?? null,
+    // Only another day than the usual one: the server records «today» with its time.
+    date: saleDay === usualDay ? null : saleDay,
   });
 
   /** Keeps the sale on the device; the receipt shows a temporary number until it is sent. */
@@ -269,6 +277,7 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
     if (over.length > 0 && !offline)
       return setError(`الكمية أكثر من المتوفر: ${over.map((o) => `«${o.name}» (المتوفر ${formatQuantity(o.stock)} ${o.unitName})`).join('، ')} — عدّلها، أو احفظها كعرض سعر`);
     if (offline && !canSellOffline) return setError('لا يمكن البيع بدون إنترنت: بيانات المنتجات على هذا الجهاز قديمة أو غير موجودة');
+    if (saleDay > today) return setError('لا يمكن أن يكون تاريخ الفاتورة في المستقبل');
     if (Number.isNaN(discountN) || discountN < 0 || discountN > subtotal) return setError('الخصم غير صحيح');
     if (!canDiscount && discountN > agorot + 0.001) return setError(`ليست لديك صلاحية خصم؛ يمكنك خصم الأعشار فقط (${formatMoney(agorot)})`);
     if (overLimit && !mayExceed) return setError(`الخصم (${discountPercent}%) يتجاوز الحد المسموح (${maxDiscount}%)`);
@@ -324,6 +333,15 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
                 : 'علّمها لتحفظ الفاتورة كعرض سعر للزبون بدل البيع.'}
             </p>
           </section>
+        )}
+        {!quote && (
+          <Field label="تاريخ الفاتورة والدفع"
+            hint={saleDay !== usualDay ? `تُسجَّل الفاتورة والدفع والمخزون بتاريخ ${formatDate(`${saleDay}T12:00:00`)}`
+              : editing && saleDay !== today ? 'تاريخ الفاتورة الأصلية — غيّره إذا كان غلط' : 'اليوم — غيّره إذا كان البيع في يوم سابق'}>
+            {(id, h) => <Input id={id} aria-describedby={h} type="date" max={today} value={saleDay}
+              className={cn(saleDay !== usualDay && 'border-amber-400! bg-amber-50!')}
+              onChange={(e) => { onDate?.(e.target.value && e.target.value !== usualDay ? e.target.value : null); setError(undefined); }} />}
+          </Field>
         )}
         {/* Customer */}
         <section>

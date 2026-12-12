@@ -25,7 +25,12 @@ public sealed record CreateSaleRequest(
     /// <summary>Set by a device that sold without internet: when the sale happened. Rules it broke are recorded for review instead of refusing it.</summary>
     DateTime? SoldOfflineAt = null,
     /// <summary>The open quote («عرض سعر») this sale is made from: it becomes «تحوّل لفاتورة», and its goods are not counted as held for it.</summary>
-    int? QuotationId = null);
+    int? QuotationId = null,
+    /// <summary>
+    /// The day of the sale and its payment; null = today (an edit: the invoice's own day). An earlier day dates the invoice, its
+    /// stock, its money and the customer's debt on that day.
+    /// </summary>
+    DateOnly? Date = null);
 
 /// <summary>Details that move no money or stock. <see cref="CustomerId"/> links a «زبون نقدي» invoice to a registered customer.</summary>
 public sealed record UpdateSaleDetailsRequest(string? Notes, string? CustomerName, string? CustomerPhone, int? CustomerId);

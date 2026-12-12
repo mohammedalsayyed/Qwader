@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Paperclip, Plus, Settings2, Wallet } from 'lucide-react';
+import { Ban, Paperclip, Pencil, Plus, Settings2, Wallet } from 'lucide-react';
 import { expensesApi, type ExpenseItem } from '@/api/finance';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Select, Switch, TextArea } from '@/components/ui/Field';
@@ -13,7 +13,7 @@ import { useToast } from '@/components/ui/Toast';
 import { AccountChips, AttachmentPicker } from '@/components/finance/FinanceBits';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
-import { formatDate, formatMoney, localToday } from '@/lib/format';
+import { formatDate, formatMoney, localDay, localToday } from '@/lib/format';
 import { useIdempotencyKey } from '@/lib/hooks';
 import { parseNumber } from '@/lib/numbers';
 import { useLookups } from '@/lib/queries';
@@ -25,6 +25,7 @@ export function ExpensesPage() {
   const [category, setCategory] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [voiding, setVoiding] = useState<ExpenseItem | null>(null);
+  const [editing, setEditing] = useState<ExpenseItem | null>(null);
   const [managing, setManaging] = useState(false);
   const creating = params.get('new') === '1';
   const setCreating = (open: boolean) => setParams(open ? { new: '1' } : {}, { replace: true });
@@ -62,11 +63,16 @@ export function ExpensesPage() {
                     <p className="text-xs text-muted">
                       {formatDate(e.date)} · {e.accountName} · <Link to={`/payments/${e.paymentVoucherId}`} className="ltr inline-block text-brand-700 underline">{e.paymentVoucherNumber}</Link>
                     </p>
-                    {e.status === 'Voided' && <Badge tone="danger">ملغى</Badge>}
+                    {e.status === 'Voided' && <p className="text-xs text-muted"><Badge tone="danger">ملغى</Badge> {e.voidReason}</p>}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <span className={cn('tabular font-bold', e.status === 'Voided' && 'text-muted line-through')}>{formatMoney(e.amount)}</span>
-                    {e.status === 'Posted' && <button type="button" onClick={() => setVoiding(e)} className="flex h-9 items-center gap-1 text-xs text-danger"><Ban className="size-3.5" /> إلغاء</button>}
+                    {e.status === 'Posted' && (
+                      <div className="flex gap-4">
+                        <button type="button" onClick={() => setEditing(e)} className="flex h-9 items-center gap-1 text-xs font-semibold text-brand-700"><Pencil className="size-3.5" /> تعديل</button>
+                        <button type="button" onClick={() => setVoiding(e)} className="flex h-9 items-center gap-1 text-xs text-danger"><Ban className="size-3.5" /> إلغاء</button>
+                      </div>
+                    )}
                   </div>
                 </li>
               ))}
@@ -78,6 +84,7 @@ export function ExpensesPage() {
         <Plus className="size-5" /> مصروف جديد
       </Button>
       {creating && <NewExpenseSheet onClose={() => setCreating(false)} />}
+      {editing && <NewExpenseSheet expense={editing} onClose={() => setEditing(null)} />}
       {voiding && <VoidExpenseSheet expense={voiding} onClose={() => setVoiding(null)} />}
       {managing && <CategoriesSheet onClose={() => setManaging(false)} />}
     </>
@@ -91,29 +98,35 @@ export interface ExpenseInvoice {
   number: string;
 }
 
-export function NewExpenseSheet({ onClose, invoice }: { onClose: () => void; invoice?: ExpenseInvoice }) {
+/** A new expense; or, with <code>expense</code>, editing it: the old one is voided and the corrected one recorded, together. */
+export function NewExpenseSheet({ onClose, invoice, expense }: { onClose: () => void; invoice?: ExpenseInvoice; expense?: ExpenseItem }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const lookups = useLookups();
   const [key] = useIdempotencyKey();
-  const [categoryId, setCategoryId] = useState('');
-  const [description, setDescription] = useState('');
-  const [amount, setAmount] = useState('');
+  const [categoryId, setCategoryId] = useState(expense ? String(expense.expenseCategoryId) : '');
+  const [description, setDescription] = useState(expense?.description ?? '');
+  const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
   // Cash is the default once the account list is available (it may still be loading when the sheet opens).
-  const [pickedAccount, setAccountId] = useState<number | null>(null);
+  const [pickedAccount, setAccountId] = useState<number | null>(expense?.financialAccountId ?? null);
   const accountId = pickedAccount ?? lookups.data?.accounts.find((a) => a.type === 'Cash')?.id ?? null;
-  const [date, setDate] = useState(localToday());
-  const [attachment, setAttachment] = useState<string | null>(null);
+  // Today; an expense being edited opens on its own day, so correcting its amount does not move it.
+  const day = expense ? localDay(expense.date) : localToday();
+  const [date, setDate] = useState(day);
+  const [attachment, setAttachment] = useState<string | null>(expense?.attachmentFileId ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const save = useMutation({
-    mutationFn: () => expensesApi.create({
-      idempotencyKey: key, expenseCategoryId: Number(categoryId), description: description.trim(), amount: parseNumber(amount)!, financialAccountId: accountId!, date, attachmentFileId: attachment,
-      purchaseInvoiceId: invoice?.kind === 'purchase' ? invoice.id : null, saleInvoiceId: invoice?.kind === 'sale' ? invoice.id : null,
-    }),
+    mutationFn: () => {
+      const input = {
+        idempotencyKey: key, expenseCategoryId: Number(categoryId), description: description.trim(), amount: parseNumber(amount)!, financialAccountId: accountId!, date, attachmentFileId: attachment,
+        purchaseInvoiceId: invoice?.kind === 'purchase' ? invoice.id : null, saleInvoiceId: invoice?.kind === 'sale' ? invoice.id : null,
+      };
+      return expense ? expensesApi.replace(expense.id, input) : expensesApi.create(input);
+    },
     onSuccess: (e) => {
       for (const k of ['expenses', 'accounts', 'payment', 'balance-sheet']) void queryClient.invalidateQueries({ queryKey: [k] });
-      toast.success(`تم تسجيل المصروف ${e.number}`);
+      toast.success(expense ? `عُدّل المصروف — رقمه الجديد ${e.number}` : `تم تسجيل المصروف ${e.number}`);
       onClose();
     },
     onError: (e) => setErrors({ form: errorMessage(e) }),
@@ -126,16 +139,23 @@ export function NewExpenseSheet({ onClose, invoice }: { onClose: () => void; inv
     const n = parseNumber(amount);
     if (!n || Number.isNaN(n) || n <= 0) e.amount = 'أدخل مبلغًا صحيحًا';
     if (!accountId) e.account = 'اختر الحساب';
+    if (expense && Number(categoryId) === expense.expenseCategoryId && description.trim() === expense.description && n === expense.amount
+      && accountId === expense.financialAccountId && date === day && attachment === expense.attachmentFileId) e.form = 'لم تغيّر شيئًا بعد';
     setErrors(e);
     if (Object.keys(e).length === 0) save.mutate();
   };
 
   return (
-    <Sheet open onClose={onClose} title={invoice ? `سند صرف لفاتورة ${invoice.kind === 'purchase' ? 'الشراء' : 'البيع'} ${invoice.number}` : 'مصروف جديد'} size="lg"
-      footer={<Button block size="lg" loading={save.isPending} onClick={submit}>حفظ المصروف</Button>}>
+    <Sheet open onClose={onClose} title={expense ? `تعديل المصروف ${expense.number}` : invoice ? `سند صرف لفاتورة ${invoice.kind === 'purchase' ? 'الشراء' : 'البيع'} ${invoice.number}` : 'مصروف جديد'} size="lg"
+      footer={<Button block size="lg" loading={save.isPending} onClick={submit}>{expense ? 'حفظ التعديل' : 'حفظ المصروف'}</Button>}>
       <div className="space-y-4">
         {errors.form && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-danger">{errors.form}</p>}
-        {invoice && (
+        {expense && (
+          <p className="rounded-xl bg-brand-50 p-3 text-sm leading-6">
+            صحّح ما تريد (الحساب، المبلغ، التاريخ…). عند الحفظ يعود {formatMoney(expense.amount)} إلى «{expense.accountName}»، ويُسجَّل المصروف الصحيح بدله؛ والقديم يبقى في القائمة «ملغى».
+          </p>
+        )}
+        {invoice && !expense && (
           <p className="rounded-xl bg-brand-50 p-3 text-sm leading-6">
             مصروف على الفاتورة <b className="ltr inline-block">{invoice.number}</b> ({invoice.kind === 'purchase' ? 'مواصلات البضاعة، تحميل…' : 'توصيل، تغليف…'}):
             يخرج من الحساب، ويُحسب مصروفًا يقلّل الربح، ويظهر على صفحة الفاتورة.
@@ -145,6 +165,8 @@ export function NewExpenseSheet({ onClose, invoice }: { onClose: () => void; inv
           {(id) => (
             <Select id={id} value={categoryId} invalid={!!errors.category} onChange={(e) => setCategoryId(e.target.value)}>
               <option value="">اختر…</option>
+              {expense && lookups.data && !lookups.data.expenseCategories.some((c) => c.id === expense.expenseCategoryId)
+                && <option value={expense.expenseCategoryId}>{expense.categoryName}</option>}
               {lookups.data?.expenseCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           )}
@@ -152,7 +174,7 @@ export function NewExpenseSheet({ onClose, invoice }: { onClose: () => void; inv
         <Field label="الوصف" required error={errors.description}>{(id) => <Input id={id} value={description} invalid={!!errors.description} placeholder={invoice ? (invoice.kind === 'purchase' ? 'مثال: مواصلات البضاعة من المورد' : 'مثال: توصيل الغسالة للزبون') : 'مثال: فاتورة كهرباء شهر 10'} onChange={(e) => setDescription(e.target.value)} />}</Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="المبلغ (₪)" required error={errors.amount}>{(id) => <Input id={id} inputMode="decimal" className="ltr text-lg" value={amount} invalid={!!errors.amount} onChange={(e) => setAmount(e.target.value)} />}</Field>
-          <Field label="التاريخ">{(id) => <Input id={id} type="date" max={localToday()} value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
+          <Field label="التاريخ">{(id) => <Input id={id} type="date" max={localToday()} value={date} onChange={(e) => setDate(e.target.value || day)} />}</Field>
         </div>
         <AccountChips label="دُفع من حساب" accounts={lookups.data?.accounts ?? []} value={accountId} onChange={setAccountId} error={errors.account} />
         <AttachmentPicker label="صورة الفاتورة / الإيصال (اختياري)" purpose="ExpenseAttachment" value={attachment} onChange={setAttachment} />

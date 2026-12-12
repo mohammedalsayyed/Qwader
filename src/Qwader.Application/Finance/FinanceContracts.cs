@@ -103,7 +103,9 @@ public sealed record ExpenseDto(
     int Id, string Number, DateTime Date, int ExpenseCategoryId, string CategoryName, string Description, decimal Amount,
     int FinancialAccountId, string AccountName, Guid? AttachmentFileId, int PaymentVoucherId, string PaymentVoucherNumber,
     VoucherStatus Status, string? CreatedByName,
-    int? PurchaseInvoiceId = null, string? PurchaseInvoiceNumber = null, int? SaleInvoiceId = null, string? SaleInvoiceNumber = null);
+    int? PurchaseInvoiceId = null, string? PurchaseInvoiceNumber = null, int? SaleInvoiceId = null, string? SaleInvoiceNumber = null,
+    /// <summary>Why it was voided (an edit says which expense took its place).</summary>
+    string? VoidReason = null);
 
 public sealed class VoucherListRequest : PagedRequest
 {

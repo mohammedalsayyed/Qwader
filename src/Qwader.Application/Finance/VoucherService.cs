@@ -34,6 +34,8 @@ public interface IVoucherService
 
     Task<PagedResult<ExpenseDto>> ExpensesAsync(VoucherListRequest request, CancellationToken ct = default);
     Task<ExpenseDto> CreateExpenseAsync(CreateExpenseRequest request, CancellationToken ct = default);
+    /// <summary>Edits an expense: voids it and records the corrected one in one transaction (see the service).</summary>
+    Task<ExpenseDto> ReplaceExpenseAsync(int id, CreateExpenseRequest request, CancellationToken ct = default);
     Task<ExpenseDto> VoidExpenseAsync(int id, VoidDocumentRequest request, CancellationToken ct = default);
     /// <summary>Records a paid expense inside the caller's transaction (salaries and advances use it).</summary>
     Task<Expense> PostExpenseAsync(int categoryId, string description, decimal amount, int accountId, DateTime date, CancellationToken ct = default,
@@ -569,10 +571,11 @@ public sealed class VoucherService(
         return await GetPaymentAsync(id, ct);
     }
 
-    private async Task VoidPaymentCoreAsync(PaymentVoucher voucher, string reason, CancellationToken ct)
+    /// <param name="onItsDay">The reversal takes the voucher's own date (an edit), so that day's totals show only the corrected one.</param>
+    private async Task VoidPaymentCoreAsync(PaymentVoucher voucher, string reason, CancellationToken ct, bool onItsDay = false)
     {
         if (voucher.Status == VoucherStatus.Voided) throw new BusinessRuleException("السند ملغى من قبل");
-        var now = clock.UtcNow;
+        var now = onItsDay ? voucher.Date : clock.UtcNow;
         var source = new LedgerSource("PaymentVoucher", voucher.Id, voucher.Number, $"إلغاء سند صرف: {reason}");
         await accounts.PostAsync(voucher.FinancialAccountId, MoneyDirection.In, voucher.Amount, AccountTransactionCategory.Reversal, source, now, ct);
         if (voucher.SupplierId is { } supplierId && voucher.Purpose == PaymentPurpose.SupplierPayment)
@@ -581,7 +584,7 @@ public sealed class VoucherService(
             await customers.PostAsync(customerId, CustomerEntryType.Reversal, 0, voucher.Amount, source, now, ct);
 
         voucher.Status = VoucherStatus.Voided;
-        voucher.VoidedAt = now;
+        voucher.VoidedAt = clock.UtcNow;
         voucher.VoidedById = currentUser.UserId;
         voucher.VoidReason = reason;
         audit.Log("Voucher.VoidPayment", "PaymentVoucher", voucher.Id.ToString(), null, new { voucher.Number, voucher.Amount }, reason);
@@ -622,32 +625,73 @@ public sealed class VoucherService(
         return await ProjectExpenses(query.OrderByDescending(e => e.Date).ThenByDescending(e => e.Id)).ToPagedAsync(request, ct);
     }
 
-    public async Task<ExpenseDto> CreateExpenseAsync(CreateExpenseRequest request, CancellationToken ct = default)
+    public Task<ExpenseDto> CreateExpenseAsync(CreateExpenseRequest request, CancellationToken ct = default) => CreateExpenseAsync(request, null, ct);
+
+    /// <summary>
+    /// Edits an expense (wrong account, amount, kind, day…): in one transaction the old one is voided, its money back in its
+    /// account on its own day, and the corrected one is recorded. Nothing is overwritten: the old one stays, voided, naming the
+    /// one that took its place. An invoice it was a cost of stays the same.
+    /// </summary>
+    public async Task<ExpenseDto> ReplaceExpenseAsync(int id, CreateExpenseRequest request, CancellationToken ct = default)
     {
-        const string operation = "Expense.Create";
+        if (await idempotency.FindAsync(request.IdempotencyKey, CreateExpenseOperation, ct) is { } done)
+            return await ProjectExpenses(db.Expenses.AsNoTracking().Where(e => e.Id == int.Parse(done.ResultId!))).FirstAsync(ct);
+        await EnsureNotPayrollAsync(id, ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockRowAsync("Expenses", id, ct);
+        var old = await db.Expenses.Include(e => e.PaymentVoucher).FirstOrDefaultAsync(e => e.Id == id, ct) ?? throw new NotFoundException("المصروف غير موجود");
+        if (old.Status == VoucherStatus.Voided) throw new BusinessRuleException("المصروف ملغى؛ لا يُعدَّل");
+
+        await VoidPaymentCoreAsync(old.PaymentVoucher, "تعديل المصروف", ct, onItsDay: true);
+        old.Status = VoucherStatus.Voided;
+        await db.SaveChangesAsync(ct);
+        // The same day keeps its exact time; only another day is a new date.
+        var sameDay = request.Date is null || request.Date == DateOnly.FromDateTime(clock.ToLocal(old.Date));
+        var created = await CreateExpenseAsync(request with { PurchaseInvoiceId = old.PurchaseInvoiceId, SaleInvoiceId = old.SaleInvoiceId },
+            new ReplacedExpense(sameDay ? old.Date : null), ct);
+
+        old.PaymentVoucher.VoidReason = $"تعديل المصروف — بدله {created.Number}";
+        audit.Log("Expense.Edit", "Expense", created.Id.ToString(),
+            new { old.Number, old.Amount, old.Description, old.ExpenseCategoryId, old.FinancialAccountId, old.Date },
+            new { created.Number, created.Amount, created.Description, created.ExpenseCategoryId, created.FinancialAccountId, created.Date });
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return created;
+    }
+
+    private const string CreateExpenseOperation = "Expense.Create";
+
+    /// <summary>The expense being recorded takes the place of one just voided; <paramref name="Date"/>: its exact time, when the day did not change.</summary>
+    private sealed record ReplacedExpense(DateTime? Date);
+
+    private async Task<ExpenseDto> CreateExpenseAsync(CreateExpenseRequest request, ReplacedExpense? replaced, CancellationToken ct)
+    {
+        const string operation = CreateExpenseOperation;
         if (await idempotency.FindAsync(request.IdempotencyKey, operation, ct) is { } done)
             return await ProjectExpenses(db.Expenses.AsNoTracking().Where(e => e.Id == int.Parse(done.ResultId!))).FirstAsync(ct);
         await EnsureAttachmentAsync(request.AttachmentFileId, ct);
         var category = await db.ExpenseCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.ExpenseCategoryId, ct)
             ?? throw new ValidationFailedException("expenseCategoryId", "نوع المصروف غير موجود");
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await TxScope.BeginAsync(db, ct);
         // A missing account is a clear message, not a database error.
         if (!await db.FinancialAccounts.AnyAsync(a => a.Id == request.FinancialAccountId && a.IsActive, ct))
             throw new ValidationFailedException("financialAccountId", "الحساب المالي غير موجود أو معطّل");
         // A cost of one invoice: it must exist and not be voided; the voucher says which invoice it was for.
+        // (An edited expense keeps the invoice it already had, even if that was voided since.)
         if (request.PurchaseInvoiceId is not null && request.SaleInvoiceId is not null)
             throw new ValidationFailedException("saleInvoiceId", "المصروف لفاتورة واحدة: شراء أو بيع");
         string? invoiceNumber = null;
         if (request.PurchaseInvoiceId is { } purchaseId)
-            invoiceNumber = await db.PurchaseInvoices.Where(p => p.Id == purchaseId && p.Status != Domain.Purchasing.PurchaseStatus.Voided).Select(p => p.Number).FirstOrDefaultAsync(ct)
+            invoiceNumber = await db.PurchaseInvoices.Where(p => p.Id == purchaseId && (replaced != null || p.Status != Domain.Purchasing.PurchaseStatus.Voided)).Select(p => p.Number).FirstOrDefaultAsync(ct)
                 ?? throw new ValidationFailedException("purchaseInvoiceId", "فاتورة الشراء غير موجودة أو ملغاة");
         if (request.SaleInvoiceId is { } saleId)
-            invoiceNumber = await db.SaleInvoices.Where(s => s.Id == saleId && s.Status != SaleStatus.Voided).Select(s => s.Number).FirstOrDefaultAsync(ct)
+            invoiceNumber = await db.SaleInvoices.Where(s => s.Id == saleId && (replaced != null || s.Status != SaleStatus.Voided)).Select(s => s.Number).FirstOrDefaultAsync(ct)
                 ?? throw new ValidationFailedException("saleInvoiceId", "فاتورة البيع غير موجودة أو ملغاة");
         var description = request.Description.Trim();
         var expense = await PostExpenseAsync(category.Id, description, request.Amount, request.FinancialAccountId,
-            await DocumentDates.ToUtcAsync(request.Date, clock, db, ct), ct, request.AttachmentFileId);
+            replaced?.Date ?? await DocumentDates.ToUtcAsync(request.Date, clock, db, ct), ct, request.AttachmentFileId);
         if (invoiceNumber is not null)
         {
             expense.PurchaseInvoiceId = request.PurchaseInvoiceId;
@@ -698,15 +742,20 @@ public sealed class VoucherService(
 
     public async Task<ExpenseDto> VoidExpenseAsync(int id, VoidDocumentRequest request, CancellationToken ct = default)
     {
-        // A salary or an advance is undone where it was made, so the employee's record stays right.
-        if (await db.PayrollEntries.AnyAsync(e => e.ExpenseId == id, ct) || await db.PayrollSettlements.AnyAsync(s => s.ExpenseId == id, ct))
-            throw new BusinessRuleException("هذا المصروف من الرواتب؛ ألغِ السلفة أو المخالصة من شاشة الرواتب");
+        await EnsureNotPayrollAsync(id, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockRowAsync("Expenses", id, ct);
         await VoidExpenseCoreAsync(id, request.Reason.Trim(), ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return await ProjectExpenses(db.Expenses.AsNoTracking().Where(e => e.Id == id)).FirstAsync(ct);
+    }
+
+    /// <summary>A salary or an advance is undone where it was made, so the employee's record stays right.</summary>
+    private async Task EnsureNotPayrollAsync(int expenseId, CancellationToken ct)
+    {
+        if (await db.PayrollEntries.AnyAsync(e => e.ExpenseId == expenseId, ct) || await db.PayrollSettlements.AnyAsync(s => s.ExpenseId == expenseId, ct))
+            throw new BusinessRuleException("هذا المصروف من الرواتب؛ ألغِ السلفة أو المخالصة من شاشة الرواتب");
     }
 
     public Task<PaymentVoucher> PostAdvanceAsync(string beneficiary, decimal amount, int accountId, DateTime date, string? notes, CancellationToken ct = default) =>
@@ -741,7 +790,8 @@ public sealed class VoucherService(
             e.FinancialAccountId, e.FinancialAccount.Name, e.AttachmentFileId, e.PaymentVoucherId, e.PaymentVoucher.Number, e.Status,
             users.Where(u => u.Id == e.CreatedById).Select(u => u.FullName).FirstOrDefault(),
             e.PurchaseInvoiceId, db.PurchaseInvoices.Where(p => p.Id == e.PurchaseInvoiceId).Select(p => p.Number).FirstOrDefault(),
-            e.SaleInvoiceId, db.SaleInvoices.Where(s => s.Id == e.SaleInvoiceId).Select(s => s.Number).FirstOrDefault()));
+            e.SaleInvoiceId, db.SaleInvoices.Where(s => s.Id == e.SaleInvoiceId).Select(s => s.Number).FirstOrDefault(),
+            e.PaymentVoucher.VoidReason));
     }
 
     public async Task<IReadOnlyList<ExpenseCategoryDto>> CategoriesAsync(CancellationToken ct = default) =>

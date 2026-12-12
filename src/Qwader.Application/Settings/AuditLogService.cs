@@ -73,6 +73,7 @@ public sealed class AuditLogService(IAppDbContext db, IClock clock) : IAuditLogS
         ["Unit.Create"] = "إضافة وحدة قياس",
         ["Category.Update"] = "تعديل صنف",
         ["Expense.Create"] = "إضافة مصروف",
+        ["Expense.Edit"] = "تعديل مصروف",
         ["Expense.Void"] = "إلغاء مصروف",
         ["Payroll.AddEmployee"] = "إضافة عامل للرواتب",
         ["Payroll.UpdateEmployee"] = "تعديل بيانات عامل",

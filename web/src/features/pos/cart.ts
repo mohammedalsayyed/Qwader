@@ -80,6 +80,8 @@ export function withAvailability(changed: CartLine[]): CartLine[] {
 export interface CartEditing {
   saleId: number;
   number: string;
+  /** The invoice's day (yyyy-mm-dd): it stays on it unless another is chosen. */
+  day?: string;
   invoiceDiscount: number;
   /** null: «زبون نقدي». */
   customer: { id: number; name: string; phone: string | null; code: string; balance: number } | null;
@@ -106,6 +108,8 @@ export interface Cart {
   lines: CartLine[];
   editing?: CartEditing | null;
   customer?: CartCustomer | null;
+  /** «تاريخ الفاتورة» when the seller chose one (yyyy-mm-dd); absent = today (an edit: the invoice's own day). */
+  date?: string | null;
   /** «عرض سعر»: saved as a quote (no stock, no money). Quantities may go over the stock, with a warning. */
   quote?: boolean;
   /** Made from this quote («حوّله لفاتورة»): the sale converts it, and its own reservation is not counted against it. */
@@ -402,5 +406,6 @@ export function useCart() {
   const renameHeld = useCallback((id: string, label: string) =>
     writeHeld(loadHeld().map((h) => (h.id === id ? { ...h, label: label.trim() || h.label } : h))), [writeHeld]);
 
-  return { cart, add, update, remove, changeUnit, setTier, reset, startEdit, startFromQuote, setQuote, held, hold, resume, dropHeld, renameHeld, setCustomer };
+  const setDate = useCallback((date: string | null) => setCart((c) => ({ ...c, date })), []);
+  return { cart, add, update, remove, changeUnit, setTier, reset, startEdit, startFromQuote, setQuote, held, hold, resume, dropHeld, renameHeld, setCustomer, setDate };
 }

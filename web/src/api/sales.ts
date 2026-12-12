@@ -103,6 +103,8 @@ export interface CreateSaleInput {
   soldOfflineAt?: string | null;
   /** The open quote («عرض سعر») this sale is made from: it becomes «تحوّل لفاتورة». */
   quotationId?: number | null;
+  /** The day of the sale and its payment (yyyy-mm-dd); absent = today, or the invoice's own day when editing. */
+  date?: string | null;
 }
 
 /** What a till keeps on the device to sell without internet. */

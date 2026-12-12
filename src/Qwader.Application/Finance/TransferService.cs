@@ -25,7 +25,7 @@ public interface ITransferService
     /// a confirmed one is only a record — the money already went in as a sale payment.
     /// </summary>
     Task<IncomingTransfer> AddForSaleAsync(int saleInvoiceId, int? customerId, string senderName, string? phone, int accountId,
-        decimal amount, string? reference, bool confirmed, CancellationToken ct = default);
+        decimal amount, string? reference, bool confirmed, CancellationToken ct = default, DateTime? date = null);
 }
 
 public sealed class TransferService(
@@ -115,7 +115,7 @@ public sealed class TransferService(
     }
 
     public async Task<IncomingTransfer> AddForSaleAsync(int saleInvoiceId, int? customerId, string senderName, string? phone, int accountId,
-        decimal amount, string? reference, bool confirmed, CancellationToken ct = default)
+        decimal amount, string? reference, bool confirmed, CancellationToken ct = default, DateTime? date = null)
     {
         reference = Clean(reference);
         await EnsureReferenceUnusedAsync(accountId, reference, null, ct);
@@ -128,7 +128,7 @@ public sealed class TransferService(
             Amount = amount,
             FinancialAccountId = accountId,
             ReferenceNo = reference,
-            TransferDate = clock.UtcNow,
+            TransferDate = date ?? clock.UtcNow,
             CustomerId = customerId,
             SaleInvoiceId = saleInvoiceId,
             Notes = confirmed ? "حوالة عند البيع — اعتُبرت مؤكدة حسب الإعدادات" : "دفعة عند البيع بانتظار التحقق",
