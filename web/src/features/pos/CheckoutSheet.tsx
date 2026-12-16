@@ -322,27 +322,6 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
         </div>
       }>
       <div className="space-y-5">
-        {/* «هل الفاتورة عرض سعر؟»: off by default; a quote moves no stock and no money. */}
-        {!editing && !cart.fromQuote && (
-          <section className={cn('rounded-xl border p-3', quote ? 'border-brand-300 bg-brand-50' : 'border-line')}>
-            <Checkbox checked={quote} disabled={offline} onChange={(v) => { onQuote?.(v); if (v) setMode('customer'); setError(undefined); }}
-              label="عرض سعر (مش فاتورة)" />
-            <p className="text-xs leading-5 text-muted">
-              {offline ? 'عرض السعر يحتاج اتصالًا بالإنترنت.'
-                : quote ? 'لا يُخصم من المخزون ولا تُسجَّل فلوس ولا دين. تُحجز البضاعة للزبون حتى انتهاء صلاحية العرض، ويُطبع على A4.'
-                : 'علّمها لتحفظ الفاتورة كعرض سعر للزبون بدل البيع.'}
-            </p>
-          </section>
-        )}
-        {!quote && (
-          <Field label="تاريخ الفاتورة والدفع"
-            hint={saleDay !== usualDay ? `تُسجَّل الفاتورة والدفع والمخزون بتاريخ ${formatDate(`${saleDay}T12:00:00`)}`
-              : editing && saleDay !== today ? 'تاريخ الفاتورة الأصلية — غيّره إذا كان غلط' : 'اليوم — غيّره إذا كان البيع في يوم سابق'}>
-            {(id, h) => <Input id={id} aria-describedby={h} type="date" max={today} value={saleDay}
-              className={cn(saleDay !== usualDay && 'border-amber-400! bg-amber-50!')}
-              onChange={(e) => { onDate?.(e.target.value && e.target.value !== usualDay ? e.target.value : null); setError(undefined); }} />}
-          </Field>
-        )}
         {/* Customer */}
         <section>
           <h3 className="mb-2 text-sm font-semibold text-muted">العميل</h3>
@@ -517,6 +496,29 @@ export function CheckoutSheet({ cart, subtotal, lineDiscounts, offline = false, 
             </div>
           )}
         </section>}
+        {/* Usually left as they are (a sale, today): side by side at the end. «عرض سعر» moves no stock and no money. */}
+        <div className="grid grid-cols-2 items-start gap-3">
+          {!editing && !cart.fromQuote && (
+            <section className={cn('rounded-xl border p-3', quote ? 'border-brand-300 bg-brand-50' : 'border-line')}>
+              <Checkbox checked={quote} disabled={offline} onChange={(v) => { onQuote?.(v); if (v) setMode('customer'); setError(undefined); }}
+                label="عرض سعر (مش فاتورة)" />
+              <p className="text-xs leading-5 text-muted">
+                {offline ? 'عرض السعر يحتاج اتصالًا بالإنترنت.'
+                  : quote ? 'لا يُخصم من المخزون ولا تُسجَّل فلوس ولا دين. تُحجز البضاعة للزبون حتى انتهاء صلاحية العرض، ويُطبع على A4.'
+                  : 'علّمها لتحفظ الفاتورة كعرض سعر للزبون بدل البيع.'}
+              </p>
+            </section>
+          )}
+          {!quote && (
+            <Field label="تاريخ الفاتورة والدفع"
+              hint={saleDay !== usualDay ? `تُسجَّل الفاتورة والدفع والمخزون بتاريخ ${formatDate(`${saleDay}T12:00:00`)}`
+                : editing && saleDay !== today ? 'تاريخ الفاتورة الأصلية — غيّره إذا كان غلط' : 'اليوم — غيّره إذا كان البيع في يوم سابق'}>
+              {(id, h) => <Input id={id} aria-describedby={h} type="date" max={today} value={saleDay}
+                className={cn(saleDay !== usualDay && 'border-amber-400! bg-amber-50!')}
+                onChange={(e) => { onDate?.(e.target.value && e.target.value !== usualDay ? e.target.value : null); setError(undefined); }} />}
+            </Field>
+          )}
+        </div>
       </div>
     </Sheet>
   );
