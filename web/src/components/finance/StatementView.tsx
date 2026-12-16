@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { FileSpreadsheet, Printer } from 'lucide-react';
+import { FileDown, FileSpreadsheet, Printer } from 'lucide-react';
 import type { Statement } from '@/api/stock';
 import { Button } from '@/components/ui/Button';
 import { DateRangeFilter, type DateRangeValue } from '@/components/ui/DateRange';
@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, Spinner } from '@/components/ui/Feedback';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatMoney } from '@/lib/format';
+import { usePrintActions } from '@/lib/printPdf';
 
 function sourceLink(sourceType: string, sourceId: number | null): string | null {
   if (!sourceId) return null;
@@ -41,6 +42,7 @@ export function StatementView({
   exportExcelSheet?: (from?: string, to?: string) => Promise<void>;
 }) {
   const [exporting, setExporting] = useState<'book' | 'sheet' | null>(null);
+  const printing = usePrintActions();
   const run = async (kind: 'book' | 'sheet', exporter: (from?: string, to?: string) => Promise<void>) => {
     setExporting(kind);
     setExportError(null);
@@ -55,7 +57,8 @@ export function StatementView({
   });
 
   return (
-    <div className="space-y-3">
+    // The PDF is the statement itself, from its title (not the customer's page around it).
+    <div data-print-doc className="space-y-3">
       <div className="space-y-2 print:hidden">
         <DateRangeFilter value={range} onChange={setRange} />
         {(exportExcel || exportExcelSheet) && (
@@ -122,9 +125,14 @@ export function StatementView({
               })}
             </ul>
           )}
-          <Button variant="outline" className="print:hidden" onClick={() => window.print()}>
-            <Printer className="size-4" /> طباعة الكشف
-          </Button>
+          <div className="flex flex-wrap gap-2 print:hidden">
+            <Button variant="outline" onClick={() => printing.print(`كشف حساب ${query.data.partyName}`)}>
+              <Printer className="size-4" /> طباعة الكشف
+            </Button>
+            <Button variant="outline" onClick={() => printing.pdf(`كشف حساب ${query.data.partyName}`)}>
+              <FileDown className="size-4" /> PDF
+            </Button>
+          </div>
         </div>
       )}
     </div>

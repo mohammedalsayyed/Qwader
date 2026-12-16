@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Ban, HandCoins, Paperclip, Plus, Printer, ReceiptText, UserPlus } from 'lucide-react';
+import { ArrowRight, Ban, FileDown, HandCoins, Paperclip, Plus, Printer, ReceiptText, UserPlus } from 'lucide-react';
 import { paymentsApi, receiptsApi, type PaymentPurpose, type ReceiptPurpose, type Voucher } from '@/api/finance';
 import { ApiError } from '@/api/client';
 import { customersApi, type CustomerListItem } from '@/api/sales';
@@ -21,6 +21,7 @@ import { AccountChips, AttachmentPicker, PrintableVoucher, PrivateFileThumb } fr
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
 import { formatDateTime, formatMoney, localToday } from '@/lib/format';
+import { usePrintActions } from '@/lib/printPdf';
 import { useDebouncedValue, useIdempotencyKey, useUnsavedChangesWarning } from '@/lib/hooks';
 import { parseNumber } from '@/lib/numbers';
 import { useLookups, useStoreSettings } from '@/lib/queries';
@@ -328,6 +329,7 @@ export function VoucherDetailPage({ kind }: { kind: Kind }) {
   const [voiding, setVoiding] = useState(false);
   const [reason, setReason] = useState('');
   const query = useQuery({ queryKey: [kind, 'one', id], queryFn: () => meta.api.get(id) });
+  const printing = usePrintActions();
   const voidIt = useMutation({
     mutationFn: () => meta.api.void(id, reason.trim()),
     onSuccess: (v: Voucher) => {
@@ -375,7 +377,8 @@ export function VoucherDetailPage({ kind }: { kind: Kind }) {
         </Card>
         {v.attachmentFileId && <PrivateFileThumb fileId={v.attachmentFileId} large />}
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => window.print()}><Printer className="size-4" /> طباعة</Button>
+          <Button variant="outline" onClick={() => printing.print(`${kind === 'receipt' ? 'سند قبض' : 'سند صرف'} ${v.number}`)}><Printer className="size-4" /> طباعة</Button>
+          <Button variant="outline" onClick={() => printing.pdf(`${kind === 'receipt' ? 'سند قبض' : 'سند صرف'} ${v.number}`)}><FileDown className="size-4" /> PDF</Button>
           {canVoid && <Button variant="outline" onClick={() => setVoiding(true)}><Ban className="size-4 text-danger" /> إلغاء السند</Button>}
         </div>
       </div>

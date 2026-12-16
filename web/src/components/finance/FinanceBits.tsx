@@ -191,7 +191,7 @@ export function PrintableVoucher({
 }) {
   const title = kind === 'receipt' ? 'سند قبض' : 'سند صرف';
   return (
-    <article className="hidden text-[14px] text-black print:block">
+    <article data-print-doc className="hidden text-[14px] text-black print:block">
       <header className="flex items-start justify-between border-b-2 border-black pb-3">
         <div>
           <p className="text-xl font-bold">{store?.storeName}</p>

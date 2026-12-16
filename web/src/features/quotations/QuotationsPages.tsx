@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, Ban, FileText, Plus, Printer, Receipt, Share2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Ban, FileDown, FileText, Plus, Printer, Receipt, Share2 } from 'lucide-react';
 import { QUOTATION_STATE, quotationsApi, type Quotation, type QuotationState } from '@/api/sales';
 import type { Settings } from '@/api/endpoints';
 import { useAuth } from '@/auth/AuthProvider';
@@ -15,6 +15,7 @@ import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
+import { usePrintActions } from '@/lib/printPdf';
 import { useDebouncedValue } from '@/lib/hooks';
 import { useStoreSettings } from '@/lib/queries';
 import { amountInWords } from '@/lib/tafqeet';
@@ -102,6 +103,7 @@ export function QuotationDetailPage() {
   const [printOptions, setPrintOptions] = useState(false);
   const [showValidity, setShowValidity] = useState(true);
   const query = useQuery({ queryKey: ['quotation', id], queryFn: () => quotationsApi.get(id) });
+  const printing = usePrintActions();
 
   // «طباعة» from the till opens this page with ?print=1.
   useEffect(() => {
@@ -142,7 +144,7 @@ export function QuotationDetailPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setPrintOptions(true)}><Printer className="size-4" /> طباعة</Button>
+          <Button variant="outline" onClick={() => setPrintOptions(true)}><Printer className="size-4" /> طباعة / PDF</Button>
           <Button variant="outline" onClick={() => void share()}><Share2 className="size-4" /> مشاركة</Button>
           {open && can(P.SalesCreate) && <Button onClick={() => setConverting(true)}><Receipt className="size-4" /> حوّله لفاتورة</Button>}
           {open && q.canVoid && <Button variant="outline" onClick={() => setVoiding(true)}><Ban className="size-4 text-danger" /> إلغاء العرض</Button>}
@@ -214,8 +216,13 @@ export function QuotationDetailPage() {
 
       {printOptions && (
         <Sheet open onClose={() => setPrintOptions(false)} title="خيارات الطباعة"
-          footer={<Button block size="lg" onClick={() => { setPrintOptions(false); setTimeout(() => window.print(), 300); }}>
-            <Printer className="size-5" /> طباعة</Button>}>
+          footer={
+            <div className="flex gap-2">
+              <Button block size="lg" onClick={() => { setPrintOptions(false); setTimeout(() => printing.print(`عرض سعر ${q.number}`), 300); }}>
+                <Printer className="size-5" /> طباعة</Button>
+              <Button block size="lg" variant="outline" onClick={() => { setPrintOptions(false); setTimeout(() => printing.pdf(`عرض سعر ${q.number}`), 300); }}>
+                <FileDown className="size-5" /> PDF</Button>
+            </div>}>
           <Checkbox checked={showValidity} onChange={setShowValidity} label={`إظهار «صالح حتى ${formatDate(q.validUntil)}» على العرض`} />
           <p className="text-xs leading-5 text-muted">بدونها لا يظهر تاريخ الصلاحية على الورقة، وتبقى جملة «هذا عرض سعر وليس فاتورة». الصلاحية نفسها لا تتغير.</p>
         </Sheet>
@@ -282,7 +289,7 @@ function VoidQuotationSheet({ q, onClose, onDone }: { q: Quotation; onClose: () 
 /** The A4 page handed to the customer: the store, who it is for, the goods and prices, «صالح حتى», and that it is not an invoice. */
 function PrintableQuotation({ q, store, showValidity }: { q: Quotation; store?: Settings; showValidity: boolean }) {
   return (
-    <article className="hidden text-[13px] text-black print:block">
+    <article data-print-doc className="hidden text-[13px] text-black print:block">
       <header className="flex items-start justify-between border-b-2 border-black pb-3">
         <div className="flex items-center gap-4">
           <img src="/brand/mark.png" alt="" className="h-16 w-auto [print-color-adjust:exact]" width={400} height={200} />
