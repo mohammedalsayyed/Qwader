@@ -4,23 +4,25 @@ import { useToast } from '@/components/ui/Toast';
 /**
  * Printing and PDF for the A4 documents (invoice, quote, voucher, statement, reports).
  *
- * The installed app on Android has no print window: `window.print()` does nothing there. So «طباعة» there makes the same A4
- * page as a PDF and opens the share menu (a printer, WhatsApp, Drive…); everywhere else it is the browser's print window as
- * before. «PDF» makes the file on any device.
+ * The app installed from the home screen (Android and iPhone alike) has no print window: `window.print()` does nothing there.
+ * So «طباعة» there makes the same A4 page as a PDF and opens the share menu (a printer, WhatsApp, Files…); in the browser it is
+ * the print window as before. «PDF» makes the file on any device.
  *
  * The page is what the print would show: the element marked `data-print-doc` (the A4 layout of a document) or the page's
  * <main>, with the `print:` classes applied (what is hidden on paper is left out, what only paper shows is shown).
  */
 
-/** The app installed on an Android phone (opened from its icon, not in the browser). */
-export function isInstalledAndroid(): boolean {
-  return /Android/i.test(navigator.userAgent)
-    && matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches;
+/** The app installed on a phone or tablet (opened from its icon on the home screen, not in the browser). */
+export function isInstalledApp(): boolean {
+  const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  return standalone && mobile;
 }
 
-/** «طباعة»: the print window; in the installed app on Android, the PDF in the share menu. */
+/** «طباعة»: the print window; in the installed app, the PDF in the share menu. */
 export async function printPage(fileName: string): Promise<void> {
-  if (!isInstalledAndroid()) {
+  if (!isInstalledApp()) {
     window.print();
     return;
   }
@@ -32,21 +34,68 @@ export async function sharePdf(fileName: string): Promise<void> {
   const name = `${fileName.replace(/[\\/:*?"<>|]+/g, '-').trim()}.pdf`;
   const blob = await withOverlay(renderPdf);
   const file = new File([blob], name, { type: 'application/pdf' });
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: fileName });
-      return;
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return; // closed by the user
-      // Not allowed (e.g. opened by ?print=1 with no tap): downloaded instead.
-    }
+  if (!navigator.canShare?.({ files: [file] })) return download(blob, name);
+  try {
+    await navigator.share({ files: [file], title: fileName });
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return; // closed by the user
+    // The phone allows the share menu only right after a tap, and drawing the page took longer (or it was opened by
+    // ?print=1 with no tap): one more tap on «مشاركة / طباعة» opens it with the file ready.
+    if ((e as Error).name === 'NotAllowedError') return askToShare(file, fileName, blob);
+    download(blob, name);
   }
+}
+
+function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** «الملف جاهز»: a button that opens the share menu (a tap of its own), or closes. */
+function askToShare(file: File, title: string, blob: Blob) {
+  const box = document.createElement('div');
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'ملف PDF جاهز');
+  box.dir = 'rtl';
+  Object.assign(box.style, {
+    position: 'fixed', inset: '0', zIndex: '9999', display: 'flex', alignItems: 'center', justifyContent: 'center',
+    background: 'rgba(0,0,0,0.45)', font: '16px "IBM Plex Sans Arabic", sans-serif',
+  } satisfies Partial<CSSStyleDeclaration>);
+  const card = document.createElement('div');
+  Object.assign(card.style, {
+    background: '#fff', color: '#0f172a', borderRadius: '16px', padding: '20px', width: 'min(22rem, calc(100vw - 2rem))',
+    display: 'flex', flexDirection: 'column', gap: '12px', textAlign: 'center',
+  } satisfies Partial<CSSStyleDeclaration>);
+  const text = document.createElement('p');
+  text.textContent = 'ملف PDF جاهز';
+  text.style.fontWeight = '600';
+  const button = (label: string, primary: boolean) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    Object.assign(b.style, {
+      height: '48px', borderRadius: '12px', font: 'inherit', fontWeight: '700', cursor: 'pointer',
+      background: primary ? '#073060' : '#fff', color: primary ? '#fff' : '#073060', border: '1px solid #073060',
+    } satisfies Partial<CSSStyleDeclaration>);
+    return b;
+  };
+  const share = button('مشاركة / طباعة', true);
+  const close = button('إغلاق', false);
+  share.onclick = () => {
+    box.remove();
+    navigator.share({ files: [file], title }).catch((e: Error) => {
+      if (e.name !== 'AbortError') download(blob, file.name);
+    });
+  };
+  close.onclick = () => box.remove();
+  card.append(text, share, close);
+  box.append(card);
+  document.body.appendChild(box);
+  share.focus();
 }
 
 // ------------------------------------------------------------------ the A4 page
@@ -108,8 +157,8 @@ async function renderPdf(): Promise<Blob> {
     await document.fonts.ready;
     await Promise.all([...holder.querySelectorAll('img')].map((img) => img.decode().catch(() => undefined)));
     const height = holder.scrollHeight;
-    // Sharp text, within what a phone's canvas allows.
-    const scale = Math.max(1, Math.min(2, 30_000 / Math.max(height, 1)));
+    // Sharp text, within what a phone's canvas allows (the iPhone's: about 16 million pixels in all).
+    const scale = Math.max(0.6, Math.min(2, 30_000 / Math.max(height, 1), Math.sqrt(16_000_000 / (CONTENT_W_PX * Math.max(height, 1)))));
     const canvas = await domToCanvas(holder, { scale, backgroundColor: '#ffffff', width: CONTENT_W_PX, height });
     return await toPdf(canvas, scale);
   } finally {
