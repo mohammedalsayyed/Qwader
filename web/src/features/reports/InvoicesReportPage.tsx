@@ -12,6 +12,7 @@ import { Stat } from '@/components/ui/Layout';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
+import { usePrintActions } from '@/lib/printPdf';
 import { formatDate, formatDateTime, formatMoney } from '@/lib/format';
 import { useDebouncedValue } from '@/lib/hooks';
 import { Profit } from '@/features/profit/ProfitLock';
@@ -27,6 +28,7 @@ const STATUS_TONE: Record<InvoiceStatus, 'success' | 'warning' | 'danger' | 'bra
 
 /** «تقرير فواتير المبيعات»: each invoice of the period — its profit, where its money went, who paid and who still owes. */
 export function InvoicesReportPage() {
+  const printing = usePrintActions();
   const { can } = useAuth();
   const toast = useToast();
   const [range, setRange] = useState<DateRangeValue>({ preset: 'thisMonth', ...resolveRange('thisMonth') });
@@ -51,7 +53,7 @@ export function InvoicesReportPage() {
             <Button variant="secondary" onClick={() => reportsApi.exportInvoices(q).catch((e) => toast.error(errorMessage(e)))}>
               <Download className="size-4" /> Excel
             </Button>
-            <IconButton label="طباعة / حفظ PDF" onClick={() => window.print()} className="border border-line bg-surface"><Printer className="size-5" /></IconButton>
+            <IconButton label="طباعة / حفظ PDF" onClick={() => printing.print('تقرير الفواتير')} className="border border-line bg-surface"><Printer className="size-5" /></IconButton>
           </div>
         )} />
       <div className="space-y-3 print:hidden">

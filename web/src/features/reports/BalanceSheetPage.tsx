@@ -8,6 +8,7 @@ import { ErrorState, PageHeader, Spinner } from '@/components/ui/Feedback';
 import { Field, Input } from '@/components/ui/Field';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
+import { usePrintActions } from '@/lib/printPdf';
 import { formatDate, formatMoney, localToday } from '@/lib/format';
 import { useStoreSettings } from '@/lib/queries';
 import { ProfitGate } from '@/features/profit/ProfitLock';
@@ -17,6 +18,7 @@ import { ProfitGate } from '@/features/profit/ProfitLock';
  * store's own ledgers. The accounting difference is shown as it is; nothing is adjusted to make it balance.
  */
 export function BalanceSheetPage() {
+  const printing = usePrintActions();
   const settings = useStoreSettings();
   const [date, setDate] = useState(localToday());
   const query = useQuery({ queryKey: ['balance-sheet', date], queryFn: () => reportsApi.balanceSheet(date), placeholderData: keepPreviousData });
@@ -26,7 +28,7 @@ export function BalanceSheetPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <PageHeader title="الميزانية العمومية" subtitle={b ? `كما في نهاية ${formatDate(b.asOf)}` : undefined}
-        actions={<IconButton label="طباعة / حفظ PDF" onClick={() => window.print()} className="border border-line bg-surface print:hidden"><Printer className="size-5" /></IconButton>} />
+        actions={<IconButton label="طباعة / حفظ PDF" onClick={() => printing.print(`الميزانية العمومية ${date}`)} className="border border-line bg-surface print:hidden"><Printer className="size-5" /></IconButton>} />
       <div className="print:hidden">
         <Field label="كما في تاريخ" className="w-48">
           {(id) => <Input id={id} type="date" max={localToday()} value={date} onChange={(e) => setDate(e.target.value || localToday())} />}

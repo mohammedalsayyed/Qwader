@@ -14,6 +14,7 @@ import { Stat } from '@/components/ui/Layout';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
+import { usePrintActions } from '@/lib/printPdf';
 import { formatDate, formatMoney, formatQuantity } from '@/lib/format';
 import { useLookups } from '@/lib/queries';
 import { Profit, ProfitGate, useProfitLock } from '@/features/profit/ProfitLock';
@@ -22,6 +23,7 @@ const WEEKDAY = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', da
 const SHORT = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 
 export function ReportsPage() {
+  const printing = usePrintActions();
   const { can } = useAuth();
   const toast = useToast();
   const [range, setRange] = useState<DateRangeValue>({ preset: 'today', ...resolveRange('today') });
@@ -62,7 +64,7 @@ export function ReportsPage() {
             {can(P.ReportsInvoices) && <Link to="/reports/invoices" className="inline-flex items-center gap-1.5 rounded-xl bg-brand-50 px-3 text-sm font-semibold text-brand-800 hover:bg-brand-100">
               <FileText className="size-4" /> تقرير الفواتير
             </Link>}
-            <IconButton label="طباعة / حفظ PDF" onClick={() => window.print()} className="border border-line bg-surface"><Printer className="size-5" /></IconButton>
+            <IconButton label="طباعة / حفظ PDF" onClick={() => printing.print('التقارير')} className="border border-line bg-surface"><Printer className="size-5" /></IconButton>
           </div>
         )} />
       <div className="print:hidden">

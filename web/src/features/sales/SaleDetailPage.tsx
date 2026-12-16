@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Ban, ChevronDown, FilePen, NotebookPen, Printer, RotateCcw, Share2, Undo2 } from 'lucide-react';
+import { ArrowRight, Ban, ChevronDown, FileDown, FilePen, NotebookPen, Printer, RotateCcw, Share2, Undo2 } from 'lucide-react';
 import { customersApi, salesApi, SALE_STATUS, type CustomerListItem, type ReturnCondition, type Sale } from '@/api/sales';
 import { productsApi } from '@/api/catalog';
 import { Picker } from '@/components/ui/Picker';
@@ -16,6 +16,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
+import { usePrintActions } from '@/lib/printPdf';
 import { formatCost, formatDateTime, formatMoney, formatQuantity, localToday, TIME_ZONE } from '@/lib/format';
 import { useIdempotencyKey } from '@/lib/hooks';
 import { cleanNumberInput, parseNumber, round2 } from '@/lib/numbers';
@@ -69,12 +70,13 @@ export function SaleDetailPage() {
   const [editingDetails, setEditingDetails] = useState(false);
   const [cancellingReturn, setCancellingReturn] = useState<Sale['returns'][number] | null>(null);
   const query = useQuery({ queryKey: ['sale', id], queryFn: () => salesApi.get(id) });
+  const printing = usePrintActions();
 
   // «طباعة» from the till opens this page with ?print=1.
   useEffect(() => {
     if (params.get('print') === '1' && query.data && settings.data) {
       setParams({}, { replace: true });
-      setTimeout(() => window.print(), 300);
+      setTimeout(() => printing.print(`فاتورة ${query.data.number}`), 300);
     }
   }, [params, query.data, settings.data, setParams]);
 
@@ -148,7 +150,8 @@ export function SaleDetailPage() {
         {s.reviewNote && <ReviewNote sale={s} />}
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => window.print()}><Printer className="size-4" /> طباعة</Button>
+          <Button variant="outline" onClick={() => printing.print(`فاتورة ${s.number}`)}><Printer className="size-4" /> طباعة</Button>
+          <Button variant="outline" onClick={() => printing.pdf(`فاتورة ${s.number}`)}><FileDown className="size-4" /> PDF</Button>
           <Button variant="outline" onClick={() => void share()}><Share2 className="size-4" /> مشاركة</Button>
           {can(P.SalesReturn) && returnable && <Button variant="secondary" onClick={() => setReturning(true)}><Undo2 className="size-4" /> مرتجع</Button>}
           {/* Editing: the till opens with this invoice; saving voids it and makes the new one together. */}
@@ -257,7 +260,7 @@ function PrintableInvoice({ sale: s, store }: { sale: Sale; store?: Settings }) 
     store.paymentPhone && ['رقم الجوال', store.paymentPhone],
   ].filter(Boolean) as [string, string][];
   return (
-    <article className="hidden text-[13px] text-black print:block">
+    <article data-print-doc className="hidden text-[13px] text-black print:block">
       <header className="flex items-start justify-between border-b-2 border-black pb-3">
         <div className="flex items-center gap-4">
           {/* The store's logo, printed in colour. */}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Ban, CheckCircle2, FilePen, NotebookPen, Pencil, Printer, Undo2 } from 'lucide-react';
+import { ArrowRight, Ban, CheckCircle2, FileDown, FilePen, NotebookPen, Pencil, Printer, Undo2 } from 'lucide-react';
 import { purchasesApi, type Purchase, type ReturnSettlement } from '@/api/stock';
 import { useAuth } from '@/auth/AuthProvider';
 import { P } from '@/auth/permissions';
@@ -15,6 +15,7 @@ import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
+import { usePrintActions } from '@/lib/printPdf';
 import { useIdempotencyKey } from '@/lib/hooks';
 import { parseNumber, round2 } from '@/lib/numbers';
 import { useLookups, useStoreSettings } from '@/lib/queries';
@@ -38,6 +39,7 @@ export function PurchaseDetailPage() {
   const location = useLocation();
   const [pricesOpen, setPricesOpen] = useState(!!(location.state as { checkPrices?: boolean } | null)?.checkPrices);
   const query = useQuery({ queryKey: ['purchase', id], queryFn: () => purchasesApi.get(id) });
+  const printing = usePrintActions();
 
   const refresh = (p: Purchase) => {
     queryClient.setQueryData(['purchase', id], p);
@@ -112,7 +114,8 @@ export function PurchaseDetailPage() {
           {p.status !== 'Voided' && (
             <Button variant="outline" onClick={() => setVoiding(true)}><Ban className="size-4 text-danger" /> {p.status === 'Draft' ? 'إلغاء المسودة' : 'إلغاء الفاتورة'}</Button>
           )}
-          <Button variant="outline" onClick={() => window.print()}><Printer className="size-4" /> طباعة</Button>
+          <Button variant="outline" onClick={() => printing.print(`فاتورة شراء ${p.number}`)}><Printer className="size-4" /> طباعة</Button>
+          <Button variant="outline" onClick={() => printing.pdf(`فاتورة شراء ${p.number}`)}><FileDown className="size-4" /> PDF</Button>
         </div>
       )}
 
