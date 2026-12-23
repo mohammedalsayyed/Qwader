@@ -41,7 +41,12 @@ public sealed class SupplierListRequest : PagedRequest
     public bool? WithBalance { get; set; }
 }
 
-public sealed record StatementLineDto(DateTime Date, string Type, string? Reference, string SourceType, int? SourceId, string? Description, decimal Debit, decimal Credit, decimal Balance);
+/// <summary>One item of an invoice on a statement: Quantity 0 and a negative Total for a discount on the whole invoice.</summary>
+public sealed record StatementItemDto(string Name, decimal Quantity, string? Unit, decimal Price, decimal Total);
+
+/// <param name="Items">An invoice's items (purchase invoice on a supplier's statement, sale invoice on a customer's); null for other lines.</param>
+public sealed record StatementLineDto(DateTime Date, string Type, string? Reference, string SourceType, int? SourceId, string? Description, decimal Debit, decimal Credit, decimal Balance,
+    IReadOnlyList<StatementItemDto>? Items = null);
 
 public sealed record StatementDto(
     int PartyId, string PartyName, DateOnly? From, DateOnly To, decimal OpeningBalance,
@@ -195,11 +200,17 @@ public sealed class SupplierService(
             .Select(e => new { e.Date, e.Type, e.SourceNumber, e.SourceType, e.SourceId, e.Description, e.Debit, e.Credit })
             .ToListAsync(ct);
 
+        // Under each purchase invoice, what it was made of.
+        static bool IsInvoice(SupplierEntryType type, string sourceType) => type == SupplierEntryType.Purchase && sourceType == "PurchaseInvoice";
+        var items = await StatementItems.PurchasesAsync(db,
+            rows.Where(r => IsInvoice(r.Type, r.SourceType) && r.SourceId is not null).Select(r => r.SourceId!.Value).ToList(), ct);
+
         var running = opening;
         var lines = rows.Select(r =>
         {
             running += r.Credit - r.Debit;
-            return new StatementLineDto(r.Date, EntryNames[r.Type], r.SourceNumber, r.SourceType, r.SourceId, r.Description, r.Debit, r.Credit, running);
+            return new StatementLineDto(r.Date, EntryNames[r.Type], r.SourceNumber, r.SourceType, r.SourceId, r.Description, r.Debit, r.Credit, running,
+                IsInvoice(r.Type, r.SourceType) && r.SourceId is { } invoiceId ? items.GetValueOrDefault(invoiceId) : null);
         }).ToList();
 
         return new StatementDto(supplier.Id, supplier.Name, from, end, opening, rows.Sum(r => r.Debit), rows.Sum(r => r.Credit), running, lines);

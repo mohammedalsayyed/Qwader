@@ -191,6 +191,16 @@ export interface StatementLine {
   debit: number;
   credit: number;
   balance: number;
+  /** An invoice's items (a supplier's purchase invoice, a customer's sale invoice): quantity 0 and a negative total for a discount on the whole invoice. */
+  items?: StatementItem[] | null;
+}
+
+export interface StatementItem {
+  name: string;
+  quantity: number;
+  unit: string | null;
+  price: number;
+  total: number;
 }
 
 export interface Statement {
