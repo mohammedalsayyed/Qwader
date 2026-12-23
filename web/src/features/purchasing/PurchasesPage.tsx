@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Boxes, Plus } from 'lucide-react';
+import { Boxes, History, Plus } from 'lucide-react';
 import { purchasesApi, type PurchaseStatus } from '@/api/stock';
 import { useAuth } from '@/auth/AuthProvider';
 import { P } from '@/auth/permissions';
@@ -11,6 +11,7 @@ import { DateRangeFilter, type DateRangeValue } from '@/components/ui/DateRange'
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useDebouncedValue } from '@/lib/hooks';
+import { loadPurchaseDraft } from './purchaseDraft';
 
 const STATUS: Record<PurchaseStatus, { label: string; tone: 'warning' | 'success' | 'neutral' }> = {
   Draft: { label: 'مسودة', tone: 'warning' },
@@ -23,8 +24,10 @@ export function PurchaseStatusBadge({ status }: { status: PurchaseStatus }) {
 }
 
 export function PurchasesPage() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const navigate = useNavigate();
+  // A new invoice left half typed on this device («استكمال فاتورة الشراء»).
+  const [kept] = useState(() => (user ? loadPurchaseDraft(user.id) : null));
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<PurchaseStatus | 'all'>('all');
   const [range, setRange] = useState<DateRangeValue>({ preset: 'all' });
@@ -41,6 +44,17 @@ export function PurchasesPage() {
     <>
       <PageHeader title="المشتريات" subtitle="فواتير شراء البضائع من الموردين" actions={<div className="hidden lg:flex">{can(P.PurchasesManage) && <Button onClick={() => navigate('/purchases/new')}><Plus className="size-5" /> فاتورة شراء</Button>}</div>} />
       <div className="mb-3 space-y-3">
+        {kept && can(P.PurchasesManage) && (
+          <Link to="/purchases/new?resume=1" className="flex items-center gap-3 rounded-card border border-brand-200 bg-brand-50 p-3 hover:border-brand-400">
+            <History className="size-5 shrink-0 text-brand-700" />
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold text-brand-800">استكمال فاتورة الشراء</span>
+              <span className="block truncate text-xs text-muted">
+                {kept.supplier?.name ?? 'بدون مورد بعد'} · {kept.lines.length} صنف · {formatMoney(kept.total)}
+              </span>
+            </span>
+          </Link>
+        )}
         <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="رقم الفاتورة أو رقم فاتورة المورد أو اسمه" />
         <FilterChips value={status} onChange={(v) => { setStatus(v); setPage(1); }}
           options={[{ value: 'all', label: 'الكل' }, { value: 'Draft', label: 'المسودات' }, { value: 'Posted', label: 'المعتمدة' }, { value: 'Voided', label: 'الملغاة' }]} />

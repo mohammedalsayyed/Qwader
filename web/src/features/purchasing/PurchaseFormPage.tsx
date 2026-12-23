@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, History, Plus, Trash2 } from 'lucide-react';
 import type { ProductDetail, ProductListItem, ProductUnit } from '@/api/catalog';
 import { QuickProductSheet } from '@/features/catalog/QuickProductSheet';
 import { useAuth } from '@/auth/AuthProvider';
@@ -18,11 +18,12 @@ import { useToast } from '@/components/ui/Toast';
 import { ProductRow, SupplierPicker } from '@/components/catalog/CatalogBits';
 import { productsApi } from '@/api/catalog';
 import { errorMessage } from '@/lib/forms';
-import { formatMoney, formatQuantity, localToday } from '@/lib/format';
+import { formatDateTime, formatMoney, formatQuantity, localToday } from '@/lib/format';
 import { useIdempotencyKey, useUnsavedChangesWarning } from '@/lib/hooks';
 import { parseNumber, round2 } from '@/lib/numbers';
 import { useLookups } from '@/lib/queries';
 import { cn } from '@/lib/cn';
+import { clearPurchaseDraft, loadPurchaseDraft, savePurchaseDraft, type PurchaseDraft } from './purchaseDraft';
 
 interface PayRow {
   key: string;
@@ -53,6 +54,14 @@ export function PurchaseFormPage() {
   const [search] = useSearchParams();
   const presetSupplierId = search.get('supplierId') ? Number(search.get('supplierId')) : undefined;
   const presetSupplier = useQuery({ queryKey: ['supplier', presetSupplierId], queryFn: () => suppliersApi.get(presetSupplierId!), enabled: !!presetSupplierId });
+  // A new invoice left half typed on this device (another screen was opened): go on with it, or start again.
+  const userId = useAuth().user?.id ?? 0;
+  // «استكمال» on the purchases list (?resume=1) opens it straight away.
+  const [stored] = useState(() => (editId ? null : loadPurchaseDraft<Line, PayRow>(userId)));
+  const resumeNow = search.get('resume') === '1';
+  const [kept, setKept] = useState(resumeNow ? null : stored);
+  const [resumed, setResumed] = useState<Draft | null>(resumeNow ? stored : null);
+  const confirm = useConfirm();
 
   if ((editId && existing.isPending) || (presetSupplierId && presetSupplier.isPending)) return <Spinner />;
   if (existing.isError) return <ErrorState message={errorMessage(existing.error)} onRetry={() => void existing.refetch()} />;
@@ -60,15 +69,70 @@ export function PurchaseFormPage() {
   if (existing.data && existing.data.lines.some((l) => l.returnedQuantity > 0))
     return <ErrorState message="على الفاتورة مردود للمورد؛ ألغِ المردود أولًا ثم عدّلها" />;
 
+  if (kept) {
+    return (
+      <ResumeDraft
+        draft={kept}
+        onResume={() => { setResumed(kept); setKept(null); }}
+        onStartOver={async () => {
+          if (!(await confirm({ title: 'فاتورة شراء جديدة', message: 'تُحذف الفاتورة التي لم تكتمل من هذا الجهاز، وتبدأ فاتورة فارغة.', confirmLabel: 'ابدأ فاتورة جديدة', danger: true }))) return;
+          clearPurchaseDraft(userId);
+          setKept(null);
+        }}
+      />
+    );
+  }
+
   return (
     <PurchaseForm
+      userId={userId}
+      resumed={resumed}
       existing={existing.data}
       initialSupplier={existing.data ? { id: existing.data.supplierId, name: existing.data.supplierName } : presetSupplier.data ? { id: presetSupplier.data.id, name: presetSupplier.data.name } : null}
     />
   );
 }
 
-function PurchaseForm({ existing, initialSupplier }: { existing?: Purchase; initialSupplier: { id: number; name: string } | null }) {
+type Draft = PurchaseDraft<Line, PayRow>;
+
+/** «استكمال فاتورة الشراء»: what was left, and the two ways on. */
+function ResumeDraft({ draft, onResume, onStartOver }: { draft: Draft; onResume: () => void; onStartOver: () => void }) {
+  const navigate = useNavigate();
+  return (
+    <div className="mx-auto max-w-xl space-y-4">
+      <button type="button" onClick={() => navigate(-1)} className="flex h-10 items-center gap-1 text-sm text-muted">
+        <ArrowRight className="size-4" /> رجوع
+      </button>
+      <Card className="space-y-4 p-5">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700"><History className="size-5" /></span>
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold">عندك فاتورة شراء لم تكتمل</h1>
+            <p className="text-sm text-muted">بقيت على هذا الجهاز كما تركتها، ولم يدخل منها شيء للمخزون ولا لحساب المورد.</p>
+          </div>
+        </div>
+        <dl className="grid grid-cols-2 gap-2 rounded-xl bg-canvas p-3 text-sm">
+          <dt className="text-muted">المورد</dt><dd className="font-semibold">{draft.supplier?.name ?? 'لم يُختر بعد'}</dd>
+          <dt className="text-muted">الأصناف</dt><dd className="font-semibold">{draft.lines.length}</dd>
+          <dt className="text-muted">الإجمالي</dt><dd className="tabular font-semibold">{formatMoney(draft.total)}</dd>
+          <dt className="text-muted">آخر تعديل</dt><dd>{formatDateTime(draft.savedAt)}</dd>
+        </dl>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Button size="lg" onClick={onResume}><History className="size-5" /> استكمال الفاتورة</Button>
+          <Button size="lg" variant="outline" onClick={onStartOver}><Plus className="size-5" /> ابدأ فاتورة جديدة</Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function PurchaseForm({ existing, initialSupplier, userId, resumed }: {
+  existing?: Purchase;
+  initialSupplier: { id: number; name: string } | null;
+  userId: number;
+  /** A new invoice put back as it was left on this device. */
+  resumed: Draft | null;
+}) {
   const navigate = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
@@ -76,20 +140,20 @@ function PurchaseForm({ existing, initialSupplier }: { existing?: Purchase; init
   const lookups = useLookups();
   const [key] = useIdempotencyKey();
 
-  const [supplier, setSupplier] = useState(initialSupplier);
-  const [date, setDate] = useState(existing ? existing.date.slice(0, 10) : localToday());
-  const [supplierInvoiceNo, setSupplierInvoiceNo] = useState(existing?.supplierInvoiceNo ?? '');
+  const [supplier, setSupplier] = useState(resumed ? resumed.supplier : initialSupplier);
+  const [date, setDate] = useState(existing ? existing.date.slice(0, 10) : resumed?.date ?? localToday());
+  const [supplierInvoiceNo, setSupplierInvoiceNo] = useState(existing?.supplierInvoiceNo ?? resumed?.supplierInvoiceNo ?? '');
   // Editing a posted invoice: saving voids it and posts the new one together. The «instead of …» line is the server's.
   const posted = existing?.status === 'Posted';
-  const [notes, setNotes] = useState((existing?.notes ?? '').replace(/^بدل الفاتورة \S+ \(تعديل\)( — )?/, ''));
-  const [discount, setDiscount] = useState(existing?.discount ? String(existing.discount) : '');
+  const [notes, setNotes] = useState(resumed?.notes ?? (existing?.notes ?? '').replace(/^بدل الفاتورة \S+ \(تعديل\)( — )?/, ''));
+  const [discount, setDiscount] = useState(resumed?.discount ?? (existing?.discount ? String(existing.discount) : ''));
   // Paid now, account by account: part cash, part bank… (one row is the usual case).
   const [pays, setPays] = useState<PayRow[]>(() =>
-    existing?.payments.length
+    resumed?.pays.length ? resumed.pays : existing?.payments.length
       ? existing.payments.map((p) => ({ key: crypto.randomUUID(), accountId: String(p.accountId), amount: String(p.amount) }))
       : [{ key: crypto.randomUUID(), accountId: '', amount: '' }]);
   const [lines, setLines] = useState<Line[]>(() =>
-    existing?.lines.map((l) => ({
+    resumed?.lines ?? existing?.lines.map((l) => ({
       key: crypto.randomUUID(), productId: l.productId, name: l.productName, unitName: l.unitName,
       productUnitId: l.productUnitId ?? null, factor: l.unitFactor ?? 1, baseUnitName: (l.unitFactor ?? 1) === 1 ? l.unitName : '', baseCost: null, units: [],
       quantity: String(l.quantity), unitCost: String(l.unitCost), lineDiscount: l.lineDiscount ? String(l.lineDiscount) : '',
@@ -100,7 +164,8 @@ function PurchaseForm({ existing, initialSupplier }: { existing?: Purchase; init
   const canCreateProducts = useAuth().can(P.ProductsManage);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState(false);
-  useUnsavedChangesWarning(touched);
+  // A new invoice is kept on the device as it is typed («استكمال فاتورة الشراء»), so leaving the screen loses nothing.
+  useUnsavedChangesWarning(touched && !!existing);
 
   const computed = useMemo(() => {
     const rows = lines.map((l) => {
@@ -115,6 +180,10 @@ function PurchaseForm({ existing, initialSupplier }: { existing?: Purchase; init
     const paidN = round2(pays.reduce((sum, p) => { const n = parseNumber(p.amount) ?? 0; return sum + (Number.isNaN(n) ? 0 : n); }, 0));
     return { rows, subtotal, total, paid: paidN, remaining: round2(total - paidN) };
   }, [lines, discount, pays]);
+  useEffect(() => {
+    if (existing) return;
+    savePurchaseDraft(userId, { savedAt: new Date().toISOString(), supplier, date, supplierInvoiceNo, notes, discount, pays, lines, total: computed.total });
+  }, [existing, userId, supplier, date, supplierInvoiceNo, notes, discount, pays, lines, computed.total]);
   // The supplier's balance once this invoice is in: what they hold of ours (advances) or what we owe them already counts.
   const supplierQuery = useQuery({ queryKey: ['supplier', supplier?.id], queryFn: () => suppliersApi.get(supplier!.id), enabled: !!supplier });
   const balanceAfter = supplierQuery.data
@@ -203,6 +272,7 @@ function PurchaseForm({ existing, initialSupplier }: { existing?: Purchase; init
     },
     onSuccess: (saved, post) => {
       setTouched(false);
+      if (!existing) clearPurchaseDraft(userId);
       void queryClient.invalidateQueries({ queryKey: ['purchases'] });
       void queryClient.invalidateQueries({ queryKey: ['products'] });
       void queryClient.invalidateQueries({ queryKey: ['suppliers'] });
