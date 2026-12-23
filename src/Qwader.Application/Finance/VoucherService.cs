@@ -609,6 +609,11 @@ public sealed class VoucherService(
         var query = db.Expenses.AsNoTracking();
         if (request.IncludeVoided != true) query = query.Where(e => e.Status == VoucherStatus.Posted);
         if (request.CategoryId is { } categoryId) query = query.Where(e => e.ExpenseCategoryId == categoryId);
+        // Picked kinds. Left empty it is no filter (the page asks for a kind before it lists anything).
+        if (VoucherListRequest.ParseIds(request.CategoryIds) is { Length: > 0 } picked)
+            query = query.Where(e => picked.Contains(e.ExpenseCategoryId));
+        if (VoucherListRequest.ParseIds(request.ExcludeCategoryIds) is { Length: > 0 } excluded)
+            query = query.Where(e => !excluded.Contains(e.ExpenseCategoryId));
         if (request.PurchaseInvoiceId is { } purchaseId) query = query.Where(e => e.PurchaseInvoiceId == purchaseId);
         if (request.SaleInvoiceId is { } saleId) query = query.Where(e => e.SaleInvoiceId == saleId);
         if (request.AccountId is { } accountId) query = query.Where(e => e.FinancialAccountId == accountId);

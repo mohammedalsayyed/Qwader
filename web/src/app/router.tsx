@@ -204,6 +204,8 @@ export const router = createBrowserRouter([
           guarded('payments/new', <NewVoucherPage kind="payment" />, [P.VouchersCreate]),
           guarded('payments/:id', <VoucherDetailPage kind="payment" />, [P.VouchersCreate, P.ReportsFinancial]),
           guarded('expenses', <ExpensesPage />, [P.ExpensesManage]),
+          guarded('rent-expenses', <ExpensesPage key="rent" kind="rent" />, [P.ExpensesManage]),
+          guarded('maintenance-expenses', <ExpensesPage key="maintenance" kind="maintenance" />, [P.ExpensesManage]),
           guarded('owner-expenses', <OwnerExpensesPage />, [P.VouchersCreate, P.ReportsFinancial]),
           guarded('payroll', <PayrollPage />, [P.PayrollManage]),
           guarded('payroll/:id', <EmployeePayrollPage />, [P.PayrollManage]),

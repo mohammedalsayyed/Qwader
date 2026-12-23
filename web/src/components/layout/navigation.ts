@@ -9,6 +9,7 @@ import {
   FileSignature,
   FolderTree,
   HandCoins,
+  KeyRound,
   Home,
   Landmark,
   Package,
@@ -24,6 +25,7 @@ import {
   Users,
   Wallet,
   Warehouse,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import { P, type Permission } from '@/auth/permissions';
@@ -64,6 +66,8 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/receipts', label: 'سندات القبض', icon: HandCoins, anyOf: [P.VouchersCreate], group: 'finance' },
   { to: '/payments', label: 'سندات الصرف', icon: ReceiptText, anyOf: [P.VouchersCreate], group: 'finance' },
   { to: '/expenses', label: 'المصروفات', icon: Wallet, anyOf: [P.ExpensesManage], group: 'finance' },
+  { to: '/rent-expenses', label: 'مصروفات الإيجار', icon: KeyRound, anyOf: [P.ExpensesManage], group: 'finance' },
+  { to: '/maintenance-expenses', label: 'مصروفات الصيانة', icon: Wrench, anyOf: [P.ExpensesManage], group: 'finance' },
   { to: '/owner-expenses', label: 'مصاريف صاحب العمل', icon: UserRound, anyOf: [P.VouchersCreate, P.ReportsFinancial], group: 'finance' },
   { to: '/payroll', label: 'الرواتب', icon: Banknote, anyOf: [P.PayrollManage], group: 'finance' },
   { to: '/reports', label: 'التقارير', icon: BarChart3, anyOf: [P.ReportsSales, P.ReportsProfit, P.ReportsFinancial], group: 'finance' },
