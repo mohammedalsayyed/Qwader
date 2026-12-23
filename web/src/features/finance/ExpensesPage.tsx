@@ -5,7 +5,7 @@ import { Ban, Paperclip, Pencil, Plus, Settings2, Wallet } from 'lucide-react';
 import { expensesApi, type ExpenseItem } from '@/api/finance';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Select, Switch, TextArea } from '@/components/ui/Field';
-import { Badge, EmptyState, ErrorState, FilterChips, PageHeader, Pagination, Spinner } from '@/components/ui/Feedback';
+import { Badge, EmptyState, ErrorState, PageHeader, Pagination, Spinner } from '@/components/ui/Feedback';
 import { DateRangeFilter, resolveRange, type DateRangeValue } from '@/components/ui/DateRange';
 import { Stat } from '@/components/ui/Layout';
 import { Sheet } from '@/components/ui/Sheet';
@@ -17,12 +17,22 @@ import { formatDate, formatMoney, localDay, localToday } from '@/lib/format';
 import { useIdempotencyKey } from '@/lib/hooks';
 import { parseNumber } from '@/lib/numbers';
 import { useLookups } from '@/lib/queries';
+import { defaultPicked, expenseFilter, kindsOf, PAGE_TITLES, type ExpensePageKind } from './expenseKinds';
 
-export function ExpensesPage() {
+/**
+ * «المصروفات»: every kind but the rent and the maintenance as it opens (several kinds can be ticked); with `kind`, the menu's
+ * «مصروفات الإيجار» / «مصروفات الصيانة»: that kind only (all the store's kinds named so).
+ */
+export function ExpensesPage({ kind }: { kind?: ExpensePageKind }) {
   const [params, setParams] = useSearchParams();
   const lookups = useLookups();
   const [range, setRange] = useState<DateRangeValue>({ preset: 'thisMonth', ...resolveRange('thisMonth') });
-  const [category, setCategory] = useState<string>('all');
+  const categories = lookups.data?.expenseCategories ?? [];
+  const shownKinds = kindsOf(kind, categories);
+  // Null until the user ticks something: the page's own default, also once the kinds have loaded.
+  const [ticked, setTicked] = useState<number[] | null>(null);
+  const picked = ticked ?? defaultPicked(kind, categories);
+  const filter = expenseFilter(kind, categories, picked);
   const [page, setPage] = useState(1);
   const [voiding, setVoiding] = useState<ExpenseItem | null>(null);
   const [editing, setEditing] = useState<ExpenseItem | null>(null);
@@ -31,22 +41,32 @@ export function ExpensesPage() {
   const setCreating = (open: boolean) => setParams(open ? { new: '1' } : {}, { replace: true });
 
   const query = useQuery({
-    queryKey: ['expenses', { range, category, page }],
-    queryFn: () => expensesApi.list({ from: range.from, to: range.to, categoryId: category === 'all' ? undefined : Number(category), page, pageSize: 25, includeVoided: true }),
+    queryKey: ['expenses', { range, filter, page }],
+    queryFn: () => expensesApi.list({ from: range.from, to: range.to, ...filter, page, pageSize: 25, includeVoided: true }),
+    enabled: !!lookups.data && shownKinds.length > 0,
     placeholderData: keepPreviousData,
   });
   const total = query.data?.items.filter((e) => e.status === 'Posted').reduce((s, e) => s + e.amount, 0) ?? 0;
 
   return (
     <>
-      <PageHeader title="المصروفات" actions={<div className="flex gap-2"><Button variant="outline" onClick={() => setManaging(true)}><Settings2 className="size-4" /> الأنواع</Button><span className="hidden lg:block"><Button onClick={() => setCreating(true)}><Plus className="size-5" /> مصروف جديد</Button></span></div>} />
+      <PageHeader title={kind ? PAGE_TITLES[kind] : 'المصروفات'} actions={<div className="flex gap-2"><Button variant="outline" onClick={() => setManaging(true)}><Settings2 className="size-4" /> الأنواع</Button><span className="hidden lg:block"><Button onClick={() => setCreating(true)}><Plus className="size-5" /> مصروف جديد</Button></span></div>} />
       <div className="mb-3 space-y-3">
         <DateRangeFilter value={range} onChange={(r) => { setRange(r); setPage(1); }} />
-        <FilterChips value={category} onChange={(v) => { setCategory(v); setPage(1); }}
-          options={[{ value: 'all', label: 'كل الأنواع' }, ...(lookups.data?.expenseCategories ?? []).map((c) => ({ value: String(c.id), label: c.name }))]} />
+        {/* A page of one kind needs no choice; «المصروفات», and a kind with several names, do. */}
+        {(!kind || shownKinds.length > 1) && (
+          <KindPicker kinds={shownKinds} picked={picked} pageDefault={kind ? null : defaultPicked(kind, categories)}
+            onChange={(ids) => { setTicked(ids); setPage(1); }} />
+        )}
       </div>
       {query.data && <div className="mb-3"><Stat label="مجموع المصروفات المعروضة" value={formatMoney(total)} /></div>}
-      {query.isPending ? <Spinner /> : query.isError ? <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} /> :
+      {lookups.isPending ? <Spinner />
+        : kind && shownKinds.length === 0 ? (
+          <EmptyState icon={<Wallet className="size-10" />} title={`لا يوجد نوع مصروف باسم «${kind === 'rent' ? 'إيجار' : 'صيانة'}»`}
+            description="أضفه من «الأنواع» في هذه الصفحة، ثم سجّل المصروف عليه." />
+        )
+        : picked.length === 0 ? <EmptyState icon={<Wallet className="size-10" />} title="اختر نوعًا واحدًا على الأقل" />
+        : query.isPending ? <Spinner /> : query.isError ? <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} /> :
         query.data.items.length === 0 ? <EmptyState icon={<Wallet className="size-10" />} title="لا توجد مصروفات في هذه الفترة" /> : (
           <>
             <ul className={cn('divide-y divide-line rounded-card border border-line bg-surface', query.isPlaceholderData && 'opacity-60')}>
@@ -83,11 +103,43 @@ export function ExpensesPage() {
       <Button size="lg" onClick={() => setCreating(true)} className="fixed bottom-fab end-4 z-30 rounded-full shadow-lg lg:hidden">
         <Plus className="size-5" /> مصروف جديد
       </Button>
-      {creating && <NewExpenseSheet onClose={() => setCreating(false)} />}
+      {creating && <NewExpenseSheet defaultCategoryId={kind ? shownKinds[0]?.id : undefined} onClose={() => setCreating(false)} />}
       {editing && <NewExpenseSheet expense={editing} onClose={() => setEditing(null)} />}
       {voiding && <VoidExpenseSheet expense={voiding} onClose={() => setVoiding(null)} />}
       {managing && <CategoriesSheet onClose={() => setManaging(false)} />}
     </>
+  );
+}
+
+/**
+ * Several kinds at once: each chip turns its kind on or off. «الكل» ticks them all; on «المصروفات», «بدون الإيجار والصيانة»
+ * goes back to how the page opens.
+ */
+function KindPicker({ kinds, picked, pageDefault, onChange }: {
+  kinds: { id: number; name: string }[]; picked: number[]; pageDefault: number[] | null; onChange: (ids: number[]) => void;
+}) {
+  const set = new Set(picked);
+  const all = kinds.every((c) => set.has(c.id));
+  const atDefault = !!pageDefault && pageDefault.length === picked.length && pageDefault.every((id) => set.has(id));
+  const chip = (label: string, on: boolean, onClick: () => void, key: string | number) => (
+    <button key={key} type="button" aria-pressed={on} onClick={onClick}
+      className={cn('h-10 shrink-0 rounded-full border px-4 text-sm font-medium transition',
+        on ? 'border-brand-700 bg-brand-700 text-white' : 'border-line bg-surface text-ink')}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="space-y-1">
+      <div role="group" aria-label="أنواع المصروفات" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:flex-wrap">
+        {chip('الكل', all, () => onChange(all ? [] : kinds.map((c) => c.id)), 'all')}
+        {kinds.map((c) => chip(c.name, set.has(c.id), () => onChange(set.has(c.id) ? picked.filter((id) => id !== c.id) : [...picked, c.id]), c.id))}
+      </div>
+      {pageDefault && !atDefault && (
+        <button type="button" onClick={() => onChange(pageDefault)} className="h-9 text-sm font-semibold text-brand-700 underline">
+          بدون الإيجار والصيانة (كما تفتح الصفحة)
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -99,12 +151,16 @@ export interface ExpenseInvoice {
 }
 
 /** A new expense; or, with <code>expense</code>, editing it: the old one is voided and the corrected one recorded, together. */
-export function NewExpenseSheet({ onClose, invoice, expense }: { onClose: () => void; invoice?: ExpenseInvoice; expense?: ExpenseItem }) {
+export function NewExpenseSheet({ onClose, invoice, expense, defaultCategoryId }: {
+  onClose: () => void; invoice?: ExpenseInvoice; expense?: ExpenseItem;
+  /** A new expense from «مصروفات الإيجار» / «الصيانة» starts on that kind. */
+  defaultCategoryId?: number;
+}) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const lookups = useLookups();
   const [key] = useIdempotencyKey();
-  const [categoryId, setCategoryId] = useState(expense ? String(expense.expenseCategoryId) : '');
+  const [categoryId, setCategoryId] = useState(expense ? String(expense.expenseCategoryId) : defaultCategoryId ? String(defaultCategoryId) : '');
   const [description, setDescription] = useState(expense?.description ?? '');
   const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
   // Cash is the default once the account list is available (it may still be loading when the sheet opens).

@@ -118,6 +118,16 @@ public sealed class VoucherListRequest : PagedRequest
     public int? CustomerId { get; set; }
     public int? SupplierId { get; set; }
     public int? CategoryId { get; set; }
+    /// <summary>Expenses of these kinds only, comma separated ("3,5"): several kinds picked at once.</summary>
+    public string? CategoryIds { get; set; }
+    /// <summary>Expenses of every kind but these, comma separated: «المصروفات» without the rent and the maintenance,
+    /// which have their own pages (a kind switched off later still shows).</summary>
+    public string? ExcludeCategoryIds { get; set; }
+
+    /// <summary>"3, 5,x" → [3, 5]: what is not a number is left out.</summary>
+    public static int[] ParseIds(string? ids) =>
+        (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(x => int.TryParse(x, out var id) ? id : (int?)null).OfType<int>().Distinct().ToArray();
     /// <summary>Payment vouchers of one kind only (e.g. «مسحوبات شخصية»: the owner's expenses).</summary>
     public PaymentPurpose? Purpose { get; set; }
     /// <summary>Payment vouchers to this name only (an owner's expenses).</summary>

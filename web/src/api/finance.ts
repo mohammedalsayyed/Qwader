@@ -203,6 +203,10 @@ export interface VoucherListParams {
   customerId?: number;
   supplierId?: number;
   categoryId?: number;
+  /** Expenses of these kinds only, comma separated («3,5»); empty is no filter (and is not sent). */
+  categoryIds?: string;
+  /** Expenses of every kind but these, comma separated. */
+  excludeCategoryIds?: string;
   /** Payment vouchers of one kind only. */
   purpose?: PaymentPurpose;
   /** Payment vouchers to this name only (one owner's expenses). */
