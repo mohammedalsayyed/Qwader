@@ -235,12 +235,18 @@ public sealed class CustomerService(
             .Select(e => new { e.Date, e.Type, e.SourceNumber, e.SourceType, e.SourceId, e.Description, e.Debit, e.Credit })
             .ToListAsync(ct);
 
+        // Under each sale invoice, what was sold.
+        static bool IsInvoice(CustomerEntryType type, string sourceType) => type == CustomerEntryType.Sale && sourceType == "SaleInvoice";
+        var items = await StatementItems.SalesAsync(db,
+            rows.Where(r => IsInvoice(r.Type, r.SourceType) && r.SourceId is not null).Select(r => r.SourceId!.Value).ToList(), ct);
+
         var running = opening;
         var lines = rows.Select(r =>
         {
             running += r.Debit - r.Credit;
             // Statement lines use the shared shape: Debit/Credit columns keep their customer meaning.
-            return new StatementLineDto(r.Date, EntryNames[r.Type], r.SourceNumber, r.SourceType, r.SourceId, r.Description, r.Debit, r.Credit, running);
+            return new StatementLineDto(r.Date, EntryNames[r.Type], r.SourceNumber, r.SourceType, r.SourceId, r.Description, r.Debit, r.Credit, running,
+                IsInvoice(r.Type, r.SourceType) && r.SourceId is { } invoiceId ? items.GetValueOrDefault(invoiceId) : null);
         }).ToList();
 
         return new StatementDto(customer.Id, customer.Name, from, end, opening, rows.Sum(r => r.Debit), rows.Sum(r => r.Credit), running, lines);

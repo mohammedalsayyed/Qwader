@@ -255,6 +255,7 @@ export function SupplierDetailPage() {
       {tab === 'statement' ? (
         <StatementView queryKey={['supplier-statement', id]} load={(from, to) => suppliersApi.statement(id, from, to)}
           debitLabel="مدين (سداد/مردود)" creditLabel="دائن (مشتريات)" balanceHint="الموجب = علينا للمورد، السالب = لنا عنده"
+          words={{ increase: 'علينا (فاتورة)', decrease: 'دفعنا / مردود', owed: 'الباقي له', negative: 'لنا عنده' }}
           exportExcel={(from, to) => suppliersApi.exportStatement(id, from, to)}
           exportExcelSheet={(from, to) => suppliersApi.exportStatementSheet(id, from, to)} />
       ) : tab === 'details' ? (
