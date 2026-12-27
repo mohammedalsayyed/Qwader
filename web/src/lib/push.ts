@@ -34,6 +34,17 @@ function keyBytes(base64Url: string) {
   return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 }
 
+/**
+ * Some phones never answer a step (the app's service worker not ready, or the phone's push service — Google Play services on
+ * Android — not reachable): without a limit the button would spin for ever. Each step gets one, and its own message.
+ */
+function within<T>(promise: Promise<T>, ms: number, reason: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(reason)), ms);
+    promise.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
+  });
+}
+
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 const deviceName = () => {
@@ -52,7 +63,7 @@ export const pushApi = {
   async enable(publicKey: string, topics: PushTopics) {
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') throw new Error(permission === 'denied' ? 'denied' : 'dismissed');
-    const registration = await navigator.serviceWorker.ready;
+    const registration = await within(navigator.serviceWorker.ready, 15_000, 'sw-not-ready');
     const key = keyBytes(publicKey);
     let subscription = await registration.pushManager.getSubscription();
     // A subscription made with another server key would be rejected by the push service: replace it.
@@ -61,7 +72,15 @@ export const pushApi = {
       await subscription.unsubscribe();
       subscription = null;
     }
-    subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    if (!subscription) {
+      try {
+        subscription = await within(registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), 30_000, 'push-service');
+      } catch (e) {
+        // «Registration failed - push service error» and the like: the phone's push service refused or is unreachable.
+        if (e instanceof Error && e.message !== 'push-service' && e.name !== 'NotAllowedError') throw new Error('push-service');
+        throw e;
+      }
+    }
     const json = subscription.toJSON();
     await api('/push/subscription', {
       method: 'PUT',
