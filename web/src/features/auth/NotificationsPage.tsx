@@ -39,7 +39,11 @@ export function NotificationsPage() {
           ? 'رفضت الإذن بالإشعارات. فعّله من إعدادات المتصفح أو الجوال ثم حاول مرة أخرى'
           : e instanceof Error && e.message === 'dismissed'
             ? 'لم يتم منح الإذن بالإشعارات'
-            : errorMessage(e),
+            : e instanceof Error && e.message === 'sw-not-ready'
+              ? 'التطبيق لم يجهز للإشعارات بعد. سكّر التطبيق تمامًا وافتحه من جديد، ثم حاول مرة أخرى'
+              : e instanceof Error && e.message === 'push-service'
+                ? 'خدمة الإشعارات في الجوال لا ترد. تأكد أن «خدمات Google Play» وChrome محدّثان، وأن Chrome غير مقيّد بتوفير البطارية أو البيانات، ثم حاول مرة أخرى'
+                : errorMessage(e),
       ),
   });
   const disable = useMutation({
